@@ -236,9 +236,10 @@ export async function modelCompletion(connection: AiConnection, messages: any[],
     if (n.role === 'tool') { if(native){n.tool_name = n.name;delete n.tool_call_id;} delete n.name; }
     return n;
   });
-  const body: any = { model:connection.model, messages:normalized, tools, stream:false };
+  const body: any = { model:connection.model, messages:normalized, stream:false };
+  if (tools.length) body.tools = tools;
   if (native) {body.options = { num_predict:4096, num_ctx:16384 };body.think=false;}
-  else { body.tool_choice = 'auto'; body.max_tokens = 4096; }
+  else { if (tools.length) body.tool_choice = 'auto'; body.max_tokens = 4096; }
   const r = await aiRequest(connection, native ? '/api/chat' : '/chat/completions', body, signal);
   const message = native ? r.message : r.choices?.[0]?.message;
   if (!message || message.role !== 'assistant') throw new OwnerAutomationError('MODEL_INVALID_RESPONSE','Модель не вернула сообщение.',502);

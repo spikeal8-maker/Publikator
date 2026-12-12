@@ -77,6 +77,9 @@ jobs:
       - name: MIXED-MEDIA-001 ordered photo and video normal service publishing
         run: node scripts/mixed-media-001-e2e.mjs
 
+      - name: AI-COMPOSER-001 calendar topic and article to reviewed text
+        run: node scripts/ai-composer-001-e2e.mjs
+
       - name: COMPOSER-UNIFIED-001 shared layout media and responsive authoring
         run: node scripts/composer-unified-001-e2e.mjs
 

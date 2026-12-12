@@ -1,3 +1,4 @@
+import { mountComposerAi } from './composer-ai.js';
 import { mountComposerLayout, mountMediaGuide, updateMediaGuide } from './composer-layout-v1.js';
 import { mountSocialPreview } from './social-post-preview-v1.js';
 import { mountRichTextEditor, plainTextToRichDocument } from './rich-text-editor-v1.js';
@@ -26,7 +27,7 @@ async function request(url, options = {}) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const message = typeof data?.error === 'string' ? data.error : 'Сервер ответил HTTP ' + response.status;
+    const message = typeof data?.error === 'string' ? data.error : (data?.error?.message || 'Сервер ответил HTTP ' + response.status);
     const error = new Error(message);
     error.httpStatus = response.status;
     // Preserve the existing server's structured preflight diagnostics.
@@ -1440,6 +1441,17 @@ export async function openQuickComposer(options = {}) {
       setBusy(false);
       setStatus('Обнаружена незавершённая серверная операция. Сначала проверьте список публикаций.', true);
     }
+    mountComposerAi({
+      host:textHost, request,
+      locked:()=>state.busy || state.finished || state.uncertainPublish,
+      append(value) {
+        const before = richEditor.getDocument();
+        const extra = plainTextToRichDocument(value);
+        richEditor.setDocument(text.value.trim()
+          ? {...before,content:[...before.content,...extra.content]} : extra);
+        richEditor.focus();
+      }
+    });
     textReady=true;
     text.focus();
   } catch (error) {
