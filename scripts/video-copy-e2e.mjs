@@ -56,7 +56,9 @@ try {
     assert.equal(metadata.streams.find(s=>s.codec_type==='audio')?.codec_name,index?'aac':undefined);
     assert.deepEqual(await fs.readdir(config.mediaTempDir),[]);
   }
-  await page.goto(base+'/content');
+  const pageResponse=await page.goto(base+'/content');
+  const policy=pageResponse.headers()['content-security-policy'].split(';').map(rule=>rule.trim());
+  for(const rule of ["media-src 'self' blob:","script-src 'self'","connect-src 'self'","object-src 'none'"]) assert.ok(policy.includes(rule));
   await page.locator('#quick-new-post').click();
   await page.locator('.video-copy summary').click();
   await page.locator('[data-clip=source]').setInputFiles(clip);
@@ -70,17 +72,21 @@ try {
   const track=clipInfo.streams.find(s=>s.codec_type==='video');
   assert.deepEqual([track.width,track.height],[1080,1920]);
   assert.equal(clipInfo.streams.find(s=>s.codec_type==='audio')?.codec_name,'aac');
-  // Check exact bytes across the handoff even on headless runners without H.264 playback.
-  const mediaBytes=async selector=>Buffer.from(await page.locator(selector).evaluate(async node=>{
-    if(!node.src.startsWith('blob:'))throw Error('Missing local MP4');
-    const blob=await (await fetch(node.src)).blob();
-    return [...new Uint8Array(await blob.arrayBuffer())];
-  }));
   await page.locator('[data-clip=result]:visible').waitFor();
   assert.equal(await page.locator('#qc-video-preview video').count(),0);
-  assert.deepEqual(await mediaBytes('[data-clip=result] video'),encoded);
+  const preview=page.locator('[data-clip=result] video');
+  await page.waitForFunction(()=>document.querySelector('[data-clip=result] video')?.videoHeight===1920);
+  assert.equal(await preview.evaluate(v=>v.videoWidth),1080);
+  assert.equal(await preview.getAttribute('src'),await page.locator('[data-clip=download]').getAttribute('href'));
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-clip=download]').click()]);
+  assert.deepEqual(await fs.readFile(await download.path()),encoded);
+  // Capture the file before the existing composer clears the picker in its change handler.
+  await page.locator('#qc-video-file').evaluate(node=>{
+    node.addEventListener('change',()=>{window.attachmentBytes=node.files[0].arrayBuffer().then(b=>[...new Uint8Array(b)]);},{once:true,capture:true});
+  });
   await page.locator('[data-clip=attach]').click();
-  assert.deepEqual(await mediaBytes('#qc-video-preview video'),encoded);
+  assert.deepEqual(Buffer.from(await page.evaluate(()=>window.attachmentBytes)),encoded);
+  await page.waitForFunction(()=>document.querySelector('#qc-video-preview video')?.videoHeight===1920);
   assert.match(await page.locator('#qc-video-preview').innerText(),/clip-vertical\.mp4/);
   assert.equal(db.prepare('SELECT count(*) n FROM posts').get().n,0);
   assert.equal(db.prepare('SELECT count(*) n FROM media').get().n,0);
