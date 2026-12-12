@@ -25,6 +25,8 @@ try{
  const control=key=>cover.locator('[data-cover="'+key+'"]');
  await page.locator('input[name=qc-account]').check();
  await cover.locator('summary').click();
+ // Native details dispatches toggle in a separate task, after the click.
+ await page.waitForFunction(()=>document.querySelector('[data-cover=title]')?.value.length > 0);
  assert.equal(await control('title').inputValue(),'Unified composer control 🤖');
  const sizes=[[1080,1080],[1080,1350],[1080,1920],[1920,1080],[1620,1080],[1080,1620]];
  for(const [index,dimensions] of sizes.entries()){
