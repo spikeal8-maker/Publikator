@@ -36,7 +36,10 @@ export function mountComposerAi({host,request,locked,append}) {
         option.dataset.revision = String(c.revision);
         models.add(option);
       }
-      if ([...models.options].some(o=>o.value===previous)) models.value = previous;
+      if (previous || models.length > 1 || connections.some(c=>c.enabled && !['llamacpp','ollama'].includes(c.provider))) {
+        models.prepend(new Option('Выберите модель',''));
+        models.value = [...models.options].some(o=>o.value===previous) ? previous : '';
+      }
       status.textContent = models.length ? '' : 'Подключите модель в настройках чата, затем закройте и снова откройте этот блок.';
     } catch (error) { status.textContent = error.message; }
     finally { loading = false; }
@@ -55,7 +58,8 @@ export function mountComposerAi({host,request,locked,append}) {
     status.textContent = 'Тема и материал вставлены. Проверьте их перед запросом.';
   });
   el('generate').addEventListener('click',async () => {
-    if (generating || loading || locked() || !models.value) return;
+    if (generating || loading || locked()) return;
+    if (!models.value) { status.textContent = 'Выберите подключённую модель.'; models.focus(); return; }
     if (!topic.value.trim()) { status.textContent = 'Укажите тему публикации.'; topic.focus(); return; }
     if (!result.hidden && proposal.value && !window.confirm('Получить новый вариант вместо текущего?')) return;
     const input = {topic:topic.value.trim(), material:material.value.trim(),

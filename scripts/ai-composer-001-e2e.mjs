@@ -7,9 +7,11 @@ import {chromium} from 'playwright-core';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(),'publikator-ai-composer-'));
 const base = 'http://127.0.0.1:18236';
-Object.assign(process.env,{NODE_ENV:'test',DATA_DIR:dir,ADMIN_PASSWORD:'composer-test-password',
+Object.assign(process.env,{NODE_ENV:'test',DATA_DIR:dir,
   APP_MASTER_KEY:'synthetic-composer-fixture-longer-than-thirty-two-chars',PUBLIC_BASE_URL:base});
+delete process.env.ADMIN_PASSWORD;
 const {db,migrate} = await import('../dist/db.js');
+const {createAdminSetupGrant,createOrRecoverAdmin} = await import('../dist/admin-auth.js');
 const {encryptJson} = await import('../dist/crypto.js');
 const {buildApp} = await import('../dist/app.js');
 const {saveAiConnection,updateAiConnectionAccess} = await import('../dist/owner-ai-providers.js');
@@ -25,6 +27,8 @@ const mock = http.createServer(async(req,res)=>{
   res.end(JSON.stringify({choices:[{message}]}));
 });
 migrate();
+const password = 'browser-owner-fixture-20261104';
+createOrRecoverAdmin('INITIAL',createAdminSetupGrant('INITIAL'),'owner',password,password);
 const app = await buildApp();
 let browser;
 try {
@@ -39,9 +43,9 @@ try {
   page.on('pageerror',e=>errors.push(e.message));
   const api = base+'/api/assistant/compose-text';
   assert.equal((await page.request.post(api,{headers:{origin:base},data:{}})).status(),401);
+  const login = await page.request.post(base+'/api/auth/login',{headers:{origin:base},data:{username:'owner',password}});
+  assert.equal(login.status(),200);
   await page.goto(base+'/content');
-  await page.locator('#password').fill(process.env.ADMIN_PASSWORD);
-  await page.locator('#login-form button[type=submit]').click();
   await page.locator('#quick-new-post').waitFor();
   const scheduledAt = '2030-11-12T07:00:00.000Z';
   await page.evaluate(at=>window.publikatorPostEditor(null,{scheduleMode:'AT',scheduledAt:at}),scheduledAt);
