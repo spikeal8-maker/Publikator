@@ -14,6 +14,8 @@ docker compose -p publikator-provider -f "$OUT/compose.json" config -q
 docker compose -p publikator-provider -f "$OUT/compose.json" up -d
 ```
 
+If Docker has exhausted its default pools, verify an unused private subnet against existing networks and routes, then add `--outbound-subnet "$FREE_SUBNET"` to the render command. Use a distinct subnet at least as large as a /29. The application must stay off this outbound network.
+
 4. Rehearse on an isolated internal network first. Check known provider TLS with the application's own trust settings, refused unknown SNI, refusal of a second client, unchanged direct routing and a blocked unrelated destination. Verify the same policy after deployment. Use the existing credential inspector without publishing. For Sheets first review the read-only preview. Verify each requested action separately before enabling automation.
 5. Roll back with `docker compose -p publikator-provider -f "$OUT/compose.json" down`. The external runtime bridge and application data stay intact. Restore earlier source settings only when appropriate.
 

@@ -33,6 +33,14 @@ class PrivateGateway(unittest.TestCase):
         self.assertEqual(server["cap_drop"],["ALL"])
         self.assertEqual(server["user"],"65534:65534")
 
+    def test_optional_private_uplink(self):
+        _, cfg = render(outbound_subnet="10.24.0.0/29")
+        self.assertEqual(cfg["networks"]["outbound"]["ipam"]["config"], [{"subnet":"10.24.0.0/29"}])
+        self.assertEqual(render()[1]["networks"]["outbound"], {})
+        for bad in ("172.24.0.0/16","10.24.0.0/31","8.8.8.0/24"):
+            with self.assertRaises(ValueError):
+                render(outbound_subnet=bad)
+
     def test_explicit_groups_only(self):
         _, cfg = render(providers=["sheets","telegram"])
         self.assertEqual(cfg["services"]["gateway"]["networks"]["runtime"]["aliases"],

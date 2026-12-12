@@ -34,7 +34,7 @@ def pin(host, resolve):
     return str(addresses[0])
 
 
-def generate(network, subnet, client, listener, image, providers, resolve=ipv4):
+def generate(network, subnet, client, listener, image, providers, resolve=ipv4, outbound_subnet=None):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", network):
         raise ValueError("Invalid network name")
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
@@ -48,6 +48,12 @@ def generate(network, subnet, client, listener, image, providers, resolve=ipv4):
             raise ValueError("Expected a host on the runtime subnet")
     if client == listener or not providers or set(providers) - PROVIDERS.keys():
         raise ValueError("Invalid peers or providers")
+    outbound = {}
+    if outbound_subnet:
+        uplink = ipaddress.IPv4Network(outbound_subnet)
+        if uplink.prefixlen > 29 or lan.overlaps(uplink) or not any(uplink.subnet_of(net) for net in PRIVATE):
+            raise ValueError("Use a distinct private uplink subnet")
+        outbound = {"ipam": {"config": [{"subnet": str(uplink)}]}}
     hosts = sorted({h for provider in providers for h in PROVIDERS[provider]})
     routes = "\n".join(f"        {h} {pin(h,resolve)}:443;" for h in hosts)
     conf = f"""worker_processes 1;
@@ -79,10 +85,10 @@ stream {{
         "sysctls": {"net.ipv4.ip_unprivileged_port_start": "443"},
         "tmpfs": ["/tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777"],
         "entrypoint": ["/usr/local/openresty/nginx/sbin/nginx"],
-        "command": ["-p", "/tmp/", "-c", "/etc/publikator-stream.conf", "-g", "daemon off;"],
+        "command": ["-e", "stderr", "-p", "/tmp/", "-c", "/etc/publikator-stream.conf", "-g", "daemon off;"],
         "volumes": ["./stream.conf:/etc/publikator-stream.conf:ro"],
         "networks": {"runtime": {"ipv4_address": listener, "aliases": hosts}, "outbound": {}}
-    }}, "networks": {"runtime": {"external": True, "name": network}, "outbound": {}}}
+    }}, "networks": {"runtime": {"external": True, "name": network}, "outbound": outbound}}
     return conf, compose
 
 
@@ -90,6 +96,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("network", "subnet", "client", "listener", "image", "output"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--outbound-subnet", help="Unused private CIDR when Docker address pools are exhausted")
     parser.add_argument("--providers", nargs="+", required=True, choices=PROVIDERS)
     args = vars(parser.parse_args())
     out = Path(args.pop("output"))
