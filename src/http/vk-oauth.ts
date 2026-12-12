@@ -5,7 +5,7 @@ import { decryptJson } from '../crypto.js';
 import { db } from '../db.js';
 import { testConnection } from '../platforms/connection-test.js';
 import { resolveVkDestination, type VkDestinationKind } from '../platforms/vk.js';
-import { replaceAndCheckSocialAccount, saveAndCheckSocialAccount } from '../social-account-credentials.js';
+import { attachVkOauthUploader, replaceAndCheckSocialAccount, saveAndCheckSocialAccount } from '../social-account-credentials.js';
 import { safeSocialFailureMessage } from './social-connection-observability.js';
 
 const VK_OAUTH_AUTHORIZE_URL = 'https://oauth.vk.com/authorize';
@@ -15,7 +15,7 @@ const VK_OAUTH_STATE_TTL_MS = 5 * 60 * 1000;
 const VK_OAUTH_RESULT_TTL_MS = 5 * 60 * 1000;
 
 type ConnectionRequest = { name: string; destinationKind: VkDestinationKind; groupId?: string };
-type PendingState = { expiresAt: number; connection: ConnectionRequest };
+type PendingState = { expiresAt: number; connection: ConnectionRequest; versions: string };
 type OauthResult = { expiresAt: number; ok: boolean; message: string };
 const pendingStates = new Map<string, PendingState>();
 const results = new Map<string, OauthResult>();
@@ -29,11 +29,16 @@ function purgeExpired(now: number): void {
   for (const [ticket, result] of results) if (result.expiresAt <= now) results.delete(ticket);
 }
 
+// A consent may outlive edits, deletion or a second OAuth flow in another tab.
+function vkVersions(): string {
+  return JSON.stringify(db.prepare("SELECT id,credential_version FROM social_accounts WHERE platform='vk' ORDER BY id").all());
+}
+
 function issueState(connection: ConnectionRequest, now = Date.now()): string {
   purgeExpired(now);
   let state = randomId();
   while (pendingStates.has(state)) state = randomId();
-  pendingStates.set(state, { expiresAt: now + VK_OAUTH_STATE_TTL_MS, connection });
+  pendingStates.set(state, { expiresAt: now + VK_OAUTH_STATE_TTL_MS, connection, versions: vkVersions() });
   return state;
 }
 
@@ -90,19 +95,32 @@ async function exchangeCode(code: string, clientId: string, clientSecret: string
   };
 }
 
-async function saveVerifiedConnection(connection: ConnectionRequest, credentials: Record<string, unknown>):
-  Promise<{ action: 'created' | 'updated'; publishReady: boolean }> {
+async function saveVerifiedConnection(pending: PendingState, credentials: Record<string, unknown>, userId: string):
+  Promise<{ action: 'created' | 'updated'; publishReady: boolean } | { action: 'uploader'; videoReady: boolean }> {
+  if (pending.versions !== vkVersions()) throw new Error('VK: подключения изменились, начните авторизацию заново.');
+  const { connection } = pending;
   const destination = resolveVkDestination(credentials);
-  const existing = db.prepare("SELECT id,credentials_encrypted FROM social_accounts WHERE platform='vk'").all() as
-    Array<{ id: string; credentials_encrypted: string }>;
-  for (const row of existing) {
-    let savedDestination;
+  const existing = db.prepare("SELECT id,credential_version,credentials_encrypted FROM social_accounts WHERE platform='vk'").all() as
+    Array<{ id: string; credential_version: number; credentials_encrypted: string }>;
+  const matches = existing.filter(row => {
     try {
-      savedDestination = resolveVkDestination(decryptJson<Record<string, unknown>>(row.credentials_encrypted));
+      const wall = resolveVkDestination(decryptJson<Record<string, unknown>>(row.credentials_encrypted));
+      return wall.kind === destination.kind && wall.id === destination.id;
     } catch {
-      continue;
+      return false;
     }
-    if (savedDestination.kind !== destination.kind || savedDestination.id !== destination.id) continue;
+  });
+  if (matches.length > 1) throw new Error('VK: выберите конкретное подключение в разделе «Соцсети».');
+  const row = matches[0];
+  if (row) {
+    const saved = decryptJson<Record<string, unknown>>(row.credentials_encrypted);
+    if (destination.kind === 'COMMUNITY' && saved.authKind !== 'USER') {
+      const checked = await attachVkOauthUploader({
+        accountId: row.id, expectedCredentialVersion: row.credential_version,
+        groupId: destination.id, userId, uploadAccessToken: String(credentials.accessToken)
+      });
+      return { action: 'uploader', videoReady: checked.videoReady };
+    }
     const checked = await replaceAndCheckSocialAccount({
       accountId: row.id, name: connection.name, credentials, activateIfReady: true
     });
@@ -183,7 +201,12 @@ export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void>
         destinationName: String(details.destinationName || ''),
         ...(token.expiresIn ? { expiresAt: new Date(Date.now() + token.expiresIn * 1000).toISOString() } : {})
       };
-      const saved = await saveVerifiedConnection(pending.connection, credentials);
+      const saved = await saveVerifiedConnection(pending, credentials, String(details.authenticatedUserId || ''));
+      if (saved.action === 'uploader') {
+        return finish(reply, true, saved.videoReady
+          ? 'VK: добавлен личный ключ для фото и видео. Основной ключ сообщества сохранён.'
+          : 'VK: добавлен личный ключ для фото. Право на видео не подтверждено. Основной ключ сообщества сохранён.');
+      }
       const verb = saved.action === 'updated' ? 'обновлено' : 'сохранено';
       return finish(reply, true, saved.publishReady
         ? `VK: подключение ${verb}. Назначение можно проверить в разделе «Соцсети».`

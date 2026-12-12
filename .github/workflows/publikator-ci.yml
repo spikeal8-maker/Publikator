@@ -428,7 +428,7 @@ jobs:
       - name: VK OAuth USER authorization start
         run: node scripts/vk-oauth-start-e2e.mjs
 
-      - name: VK OAuth complete connection
+      - name: VK OAuth complete connection and VK-OAUTH-GROUP-001 uploader roles
         run: node scripts/vk-oauth-complete-e2e.mjs
 
       - name: VK destination and multi-target acceptance
