@@ -170,6 +170,57 @@ function maxCapabilityCard(profile) {
   </div>`;
 }
 
+async function startVkAuthorization(name, destinationKind, groupId) {
+  const params = new URLSearchParams({ name, destinationKind });
+  if (destinationKind === 'COMMUNITY') params.set('groupId', groupId);
+  const started = await operatorApi(`/api/vk/oauth/start?${params}`);
+  const url = typeof started?.authorizationUrl === 'string' ? new URL(started.authorizationUrl) : null;
+  if (!url || url.origin !== 'https://oauth.vk.com' || url.username || url.password || url.pathname !== '/authorize') {
+    throw new Error('VK: сервер не предоставил правильную ссылку авторизации.');
+  }
+  window.location.assign(url.href);
+}
+
+function mountVkUploaderHelp(form, account, accounts) {
+  const groupId = String(account.destination_id || '');
+  if (account.destination_kind !== 'COMMUNITY' || !/^\d+$/.test(groupId)) return;
+  const panel = document.createElement('div');
+  panel.className = 'full';
+  const single = accounts.filter(item => item.platform === 'vk' && item.destination_kind === 'COMMUNITY'
+    && String(item.destination_id) === groupId).length === 1;
+  panel.innerHTML = `
+    ${single ? '<button type="button" class="secondary">Подключить через VK</button>' :
+      '<p>Для этой стены найдено несколько подключений. Введите личный ключ ниже для выбранной записи.</p>'}
+    <div role="status" aria-live="polite"></div>
+    <details>
+      <summary>Где получить личный ключ?</summary>
+      <p>Подтвердите доступ от имени пользователя, который управляет сообществом ${groupId}. Ключ из настроек сообщества не даёт загружать фото на стену.</p>
+      <p>Если вход не настроен, уточните у разработчиков VK, какое приложение может получить эти права. Адрес для вопросов по интеграции VK ID — devsupport@corp.vk.com.</p>
+      <p>Текст для обращения без ключей и паролей</p>
+      <blockquote>Для своего сервиса хочу загружать фото и видео и публиковать записи на стене сообщества ${groupId}. Как получить пользовательский доступ к photos.getWallUploadServer, photos.saveWallPhoto, video.save и wall.post? Какой тип приложения и способ авторизации разрешены?</blockquote>
+      <p>Адрес возврата для настройки приложения</p><code></code>
+      <p>После допуска администратор настраивает приложение на сервере. Вход через VK ID сам по себе не подтверждает права на фото и видео.</p>
+    </details>`;
+  panel.querySelector('code').textContent = location.origin + '/api/vk/oauth/callback';
+  const button = panel.querySelector('button');
+  if (button) button.onclick = async () => {
+    const status = panel.querySelector('[role="status"]');
+    status.textContent = 'Открываю авторизацию VK…';
+    button.disabled = true;
+    try {
+      await startVkAuthorization('VK ' + groupId, 'COMMUNITY', groupId);
+    } catch (error) {
+      status.textContent = error?.httpStatus === 503
+        ? 'Вход через VK пока не настроен на сервере. Ключ сообщества сохранён.'
+        : 'Не удалось открыть авторизацию VK. Повторите попытку позже.';
+      panel.querySelector('details').open = true;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  form.querySelector('label').before(panel);
+}
+
 function renderSocialConnectForm(platform) {
   const host = document.querySelector('#operator-social-connect');
   if (!host) return;
@@ -227,14 +278,7 @@ function renderSocialConnectForm(platform) {
         const groupId = String(data.get('groupId') || '').trim();
         if (!name) throw new Error('Укажите название подключения.');
         if (destinationKind === 'COMMUNITY' && !groupId) throw new Error('Укажите ID или ссылку сообщества.');
-        const params = new URLSearchParams({ name, destinationKind });
-        if (destinationKind === 'COMMUNITY') params.set('groupId', groupId);
-        const started = await operatorApi(`/api/vk/oauth/start?${params}`);
-        const url = typeof started?.authorizationUrl === 'string' ? new URL(started.authorizationUrl) : null;
-        if (!url || url.origin !== 'https://oauth.vk.com' || url.pathname !== '/authorize') {
-          throw new Error('VK: сервер не предоставил правильную ссылку авторизации.');
-        }
-        window.location.assign(url.href);
+        await startVkAuthorization(name, destinationKind, groupId);
       } catch (error) {
         const message = error instanceof Error ? error.message : '';
         // Accept only known application-owned OAuth errors, never echo an
@@ -433,6 +477,7 @@ async function renderSocialsPage() {
       const out=row.querySelector('.operator-account-result');
       out.innerHTML='<form class="operator-vk-upload-form operator-form"><h4>Личный ключ для фото и видео</h4><p class="full">Ключ сообщества и адресат сохраняются. Личный ключ загружает вложения, пост отправляется от сообщества.</p><label class="full">Пользовательский ключ VK<input name="uploadAccessToken" type="password" autocomplete="off" required></label><details class="full"><summary>Какие права нужны?</summary><p>Для видео — право video и управление выбранным сообществом. Для фото — доступ к загрузке фотографий сообщества. Это личный ключ пользователя, а не ключ сообщества. Он хранится зашифрованно и не показывается после сохранения.</p></details><div class="row-actions full"><button type="submit" class="primary">Сохранить и проверить</button><button type="button" class="secondary operator-vk-upload-cancel">Отмена</button></div><div class="full operator-vk-upload-result"></div></form>';
       const form=out.querySelector('form');
+      mountVkUploaderHelp(form, account, accounts);
       form.querySelector('.operator-vk-upload-cancel').onclick=()=>out.replaceChildren();
       form.onsubmit=async event=>{
         event.preventDefault();

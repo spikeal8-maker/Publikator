@@ -260,7 +260,7 @@ jobs:
       - name: SOCIAL-ERROR-VISIBILITY-001 secret-safe social connection diagnostics
         run: node scripts/social-connection-output-guard-e2e.mjs
 
-      - name: VK-PHOTO-CREDENTIAL-ROLES-001 two-key browser and publication safety
+      - name: VK-PHOTO-CREDENTIAL-ROLES-001 community OAuth entry, two-key browser and publication safety
         run: node scripts/vk-photo-credential-roles-e2e.mjs
 
       - name: VK-GROUP-TEXT-001 ordinary operator browser journey

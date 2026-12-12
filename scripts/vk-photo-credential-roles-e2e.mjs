@@ -104,6 +104,26 @@ try {
   assert.equal(accounts.body.includes(secondary), false);
   assert.equal(accounts.json()[0].photo_publish_ready, true);
   assert.equal(accounts.json()[0].capabilityProfile.semantic.publicationReadiness.IMAGE.state, 'READY');
+  await page.locator('.operator-vk-upload-key').click();
+  const upload = page.locator('.operator-vk-upload-form');
+  const manual = upload.locator('input[name="uploadAccessToken"]');
+  assert.equal(await manual.inputValue(), '');
+  await manual.fill('manual-secret-fixture');
+  const start = page.waitForRequest(request => new URL(request.url()).pathname === '/api/vk/oauth/start');
+  await upload.getByRole('button', { name: 'Подключить через VK' }).click();
+  const url = new URL((await start).url());
+  assert.deepEqual([...url.searchParams.entries()].sort(), [
+    ['destinationKind', 'COMMUNITY'], ['groupId', '67890'], ['name', 'VK 67890'],
+  ]);
+  const help = upload.locator('details').filter({ hasText: 'Где получить личный ключ?' });
+  await help.locator('code').waitFor();
+  assert.equal(await help.locator('code').innerText(), 'http://127.0.0.1:18095/api/vk/oauth/callback');
+  assert.match(await upload.getByRole('status').innerText(), /не настроен/);
+  assert.match(await help.innerText(), /photos.getWallUploadServer/);
+  assert.doesNotMatch(await help.innerText(), /secret|access_token/);
+  assert.equal(db.prepare('SELECT credentials_encrypted FROM social_accounts WHERE id=?').get(account.id).credentials_encrypted,
+    account.credentials_encrypted);
+  await upload.getByRole('button', { name: 'Отмена' }).click();
   const inspected = await inspectSocialCredential('vk', credentials);
   assert.equal(inspected.credential.providerType, 'GROUP');
   assert.equal(inspected.publicationEvidence.IMAGE.state, 'CONFIRMED');
