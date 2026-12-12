@@ -16,8 +16,28 @@ migrate();createOrRecoverAdmin('INITIAL',createAdminSetupGrant('INITIAL'),'owner
 const projectId=db.prepare('SELECT id FROM projects LIMIT 1').get().id;
 const formattedAnswer=['## Готово','**Тестовый черновик** создан. Отправки в социальные сети не было.','','- Получателей нет.','- Состояние: `DRAFT`.','','1. Проверить материал.','2. Указать получателей.','','[Публикации](/content)','[Документация](https://example.test/info)','[Запрещённая ссылка](javascript:alert(1))','[Закрытая ссылка](https://user:pass@example.test/)','<img src=x onerror="window.__markdownExecuted=true">','','```html','<script>window.__markdownExecuted=true</script>','x'.repeat(480),'```'].join('\n');
 let advertisedWrites;
+const llamaKey = 'synthetic-llama-fixture';
+const llamaRequests = [];
 const mock=http.createServer(async(req,res)=>{
   res.setHeader('content-type','application/json');
+  if (req.url === '/v1/models' || req.url === '/v1/chat/completions') {
+    const other = req.socket.localPort === secondMock.address().port;
+    const authorized = req.headers.authorization === 'Bearer ' + llamaKey;
+    llamaRequests.push({other, path:req.url, hasKey:Boolean(req.headers.authorization), authorized});
+    if (!other && !authorized) { res.writeHead(401).end('{}'); return; }
+    if (req.url === '/v1/models') {
+      res.end(JSON.stringify({data:[{id:other ? 'open-model' : 'locked-model'}]}));
+      return;
+    }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const probe = JSON.parse(body).tools?.[0]?.function?.name;
+    if (probe !== 'publikator_connection_probe') { res.writeHead(400).end('{}'); return; }
+    const message = {role:'assistant',content:'',tool_calls:[{type:'function',id:'probe',
+      function:{name:probe, arguments:JSON.stringify({marker:'publikator-ready'})}}]};
+    res.end(JSON.stringify({choices:[{message}]}));
+    return;
+  }
   if(req.url==='/api/tags'){const models=[{name:'fixture-model'}];if(req.socket.localPort===secondMock.address()?.port)models.push({name:'second-fixture'});res.end(JSON.stringify({models}));return;}
   if(req.url!=='/api/chat'){res.writeHead(404).end();return;}
   let data='';for await(const chunk of req)data+=chunk;const b=JSON.parse(data);
@@ -188,6 +208,57 @@ try{
   assert.equal(advertisedWrites, false);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM posts').get().n,count+1);
   pass('model-level read-only prevents mutation through a forged write request and unadvertised tool');
+
+  const previous = () => db.prepare("SELECT * FROM owner_ai_connections WHERE provider='ollama' ORDER BY id").all();
+  const beforeLlama = previous();
+  await page.locator('#settings-open').click();
+  await tabs.getByRole('tab', {name:'Локальные модели',exact:true}).click();
+  await page.locator('#local-provider').selectOption('llamacpp');
+  const keyField = page.locator('#provider-key');
+  const endpoint = page.locator('#provider-url');
+  assert.equal(await keyField.isVisible(),true);
+  assert.equal(await keyField.getAttribute('type'),'password');
+  assert.equal(await keyField.evaluate(e=>e.required),false);
+  const waitUnauthorized = () => page.waitForFunction(()=>document.querySelector('#models-status').textContent.includes('HTTP 401'));
+  const waitModel = id => page.waitForFunction(value=>document.querySelector('#provider-model').value===value,id);
+  await endpoint.fill(modelUrl);
+  await waitUnauthorized();
+  await keyField.fill('incorrect');
+  await waitUnauthorized();
+  assert.equal(await page.locator('#save-connection').isDisabled(),true);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM owner_ai_connections WHERE provider='llamacpp'").get().n,0);
+  await keyField.fill(llamaKey);
+  await waitModel('locked-model');
+  await page.locator('#save-connection').click();
+  await page.waitForFunction(()=>document.querySelector('#models-status').textContent.includes('Сохранено. Модель отвечает и умеет вызывать инструменты.'));
+  assert.equal(await keyField.inputValue(),'');
+  assert.equal(await keyField.getAttribute('placeholder'),'Ключ сохранён');
+  const locked = db.prepare("SELECT * FROM owner_ai_connections WHERE provider='llamacpp'").get();
+  assert.equal(locked.tool_verified,1);
+  assert.equal(locked.credentials_encrypted.includes(llamaKey),false);
+  assert.ok(llamaRequests.some(r=>r.path==='/v1/chat/completions' && r.authorized));
+  await endpoint.fill(modelUrl + '/');
+  await waitModel('locked-model');
+  assert.equal(await keyField.getAttribute('placeholder'),'Ключ сохранён');
+  await endpoint.fill(secondModelUrl);
+  await waitModel('open-model');
+  assert.notEqual(await keyField.getAttribute('placeholder'),'Ключ сохранён');
+  await endpoint.fill(modelUrl + '/v1/');
+  await waitModel('locked-model');
+  await keyField.fill('temporary-replacement');
+  await endpoint.fill(secondModelUrl);
+  await waitModel('open-model');
+  assert.equal(await keyField.inputValue(),'');
+  assert.ok(llamaRequests.some(r=>r.other));
+  assert.ok(llamaRequests.filter(r=>r.other).every(r=>!r.hasKey));
+  await keyField.fill('discard-on-provider-change');
+  await page.locator('#local-provider').selectOption('ollama');
+  assert.equal(await keyField.isVisible(),false);
+  assert.equal(await keyField.inputValue(),'');
+  assert.deepEqual(previous(),beforeLlama);
+  assert.deepEqual(db.prepare('SELECT * FROM owner_ai_connections WHERE id=?').get(locked.id),locked);
+  await page.locator('#settings-close').click();
+  pass('llama.cpp optional bearer, verified probe, normalized reuse and isolation across servers and providers');
 
   for(const width of [1440,390,320]){
     await page.setViewportSize({width,height:900});
