@@ -729,28 +729,3 @@ jobs:
 
       - name: AGENT-A2b3 exact owned draft listing and safe detail ACL
         run: node scripts/agent-a2b3-own-drafts-read-e2e.mjs
-
-  resolve_lock_301:
-    name: Resolve targeted npm metadata for issue 301
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: 22.23.2
-      - name: Compute package metadata only
-        run: |
-          set -eu
-          cp package-lock.json "$RUNNER_TEMP/before.json"
-          npm install tar@8.1.7 --package-lock-only --save-exact --no-fund --no-audit --ignore-scripts
-          npm update glob minimatch fast-xml-parser --package-lock-only --no-fund --no-audit --ignore-scripts
-          node <<'NODE'
-          const before=require(process.env.RUNNER_TEMP+'/before.json').packages;
-          const after=require('./package-lock.json').packages;
-          for (const k of new Set([...Object.keys(before),...Object.keys(after)])) {
-            if (JSON.stringify(before[k])!==JSON.stringify(after[k])) console.log('LOCKROW301 '+JSON.stringify([k,after[k]??null]));
-          }
-          NODE
-          npm audit --omit=dev --audit-level=high
