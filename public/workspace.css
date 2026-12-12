@@ -96,6 +96,9 @@ html:not([data-page="calendar"]):not([data-page="content"]):not([data-page="over
   #workspace-nav .workspace-collapse { display:none; }
   #workspace-nav .nav { min-height:40px; font-size:14px; }
   #app main > header { padding:5px 10px; gap:8px; }
+  /* A resized or restored overview may be scrolled to the first chart.
+     Keep its help and period controls in the same flow as the title. */
+  html[data-page="overview"] #app main > header { position:relative; }
   #app main > header h1 { font-size:16px; overflow-wrap:anywhere; }
   #app .ui-mobile-menu, #app .workspace-add { flex:none; height:34px; min-height:34px; width:34px; padding:0; place-items:center; }
   #app .workspace-add { display:grid; font:500 22px/1 system-ui; background:var(--workspace-blue); color:white; border:0; border-radius:9px; }
