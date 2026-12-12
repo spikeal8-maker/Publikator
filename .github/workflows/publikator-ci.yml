@@ -404,6 +404,9 @@ jobs:
       - name: CX3-007 contrast UI contract
         run: node scripts/cx3-007-contrast-ui-e2e.mjs
 
+      - name: VIDEO-320 explicit MP4 framing and audio preservation
+        run: node scripts/video-copy-e2e.mjs
+
       - name: CX3-008A production video media pipeline
         run: node scripts/cx3-008a-video-media-e2e.mjs
 
