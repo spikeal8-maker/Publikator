@@ -193,8 +193,8 @@ async function generatePoster(videoPath: string, durationMs: number, posterPath:
 }
 
 export async function prepareVideoUpload(originalName: string, input: AsyncIterable<unknown>): Promise<PreparedVideoUpload> {
-  const releaseReservation = reserveTempBudget();
   await fs.mkdir(config.mediaTempDir, { recursive: true });
+  const releaseReservation = reserveTempBudget();
   const token = crypto.randomUUID();
   const tempVideoPath = path.join(config.mediaTempDir, `${token}.mp4`);
   const tempPosterPath = path.join(config.mediaTempDir, `${token}.poster.jpg`);
@@ -266,4 +266,59 @@ export async function cleanupVideoTemp(): Promise<void> {
   await fs.rm(config.mediaTempDir, { recursive: true, force: true });
   await fs.mkdir(config.mediaTempDir, { recursive: true });
   reservedTempBytes = 0;
+}
+
+// An explicit, ephemeral copy of a canonical clip. Never used by the dispatcher.
+export const copyFrames = new Map<string, [number,number]>([
+  ['square',[1080,1080]], ['portrait',[1080,1350]],
+  ['vertical',[1080,1920]], ['wide',[1920,1080]]
+]);
+export const copyBytes = Math.min(config.maxVideoBytes,32 * 1024 * 1024);
+export const copySeconds = 60;
+export class ClipInputError extends Error {}
+
+export async function makeClipCopy(originalName: string, input: AsyncIterable<unknown>, preset: string, fit: string) {
+  const size = copyFrames.get(preset);
+  if (!size || !['contain','crop'].includes(fit)) throw new ClipInputError('Выберите размер и способ кадрирования.');
+  const [width,height] = size;
+  const source = await prepareVideoUpload(originalName,input);
+  const output = source.tempVideoPath + '.copy.mp4';
+  // Reuse the temporary budget, including the output and the MP4 muxer's last packet.
+  const reservation = copyBytes + 1024 * 1024;
+  let reserved = false;
+  try {
+    if (source.sizeBytes > copyBytes || source.durationMs > copySeconds * 1000 ||
+      source.width * source.height > 3840 * 2160 || source.width > 4 * source.height ||
+      source.height > 4 * source.width || !source.fps || source.fps > 60) {
+      throw new ClipInputError('Для копии выберите ролик до минуты, до 4K и до 60 кадров в секунду.');
+    }
+    if (reservedTempBytes + reservation > config.mediaTempBudgetBytes) {
+      throw new ClipInputError('Для копии не хватает временного места. Попробуйте позже.');
+    }
+    reservedTempBytes += reservation;
+    reserved = true;
+    const frame = width + ':' + height;
+    const scale = fit === 'contain'
+      ? 'scale=' + frame + ':force_original_aspect_ratio=decrease:force_divisible_by=2,pad=' + frame + ':(ow-iw)/2:(oh-ih)/2:color=black'
+      : 'scale=' + frame + ':force_original_aspect_ratio=increase:force_divisible_by=2,crop=' + frame;
+    await runTool(config.ffmpegPath, [
+      '-nostdin','-v','error','-n','-filter_threads','1','-threads','2',
+      '-protocol_whitelist','file','-f','mp4','-i',source.tempVideoPath,
+      '-map','0:v:0','-map','0:a?','-map_metadata','-1','-map_chapters','-1',
+      '-vf',scale + ',setsar=1,format=yuv420p','-fps_mode','passthrough','-c:v','libx264','-preset','veryfast','-threads','2',
+      '-crf','22','-c:a','copy','-fs',String(copyBytes),'-movflags','+faststart',output
+    ],'Не удалось подготовить копию MP4');
+    const stat = await fs.stat(output);
+    if (!stat.size || stat.size >= copyBytes) throw new ClipInputError('Копия слишком большая. Выберите более короткое видео.');
+    const clip = await probeCanonicalVideo(output,'copy.mp4');
+    if (clip.width !== width || clip.height !== height || clip.audioCodec !== source.audioCodec ||
+        Math.abs(clip.durationMs - source.durationMs) > 200) {
+      throw new ClipInputError('Не удалось сохранить параметры ролика. Исходный файл не изменён.');
+    }
+    return await fs.readFile(output);
+  } finally {
+    await fs.unlink(output).catch(()=>undefined);
+    if (reserved) reservedTempBytes -= reservation;
+    await source.cleanup();
+  }
 }
