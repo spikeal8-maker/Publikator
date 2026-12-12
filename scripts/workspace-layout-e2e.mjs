@@ -6,11 +6,14 @@ import { chromium } from 'playwright-core';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'workspace-layout-'));
 const base = 'http://127.0.0.1:18316';
-Object.assign(process.env, { NODE_ENV:'test', DATA_DIR:dir, ADMIN_PASSWORD:'layout-runner-password',
+Object.assign(process.env, { NODE_ENV:'test', DATA_DIR:dir, 
   APP_MASTER_KEY:'layout-test-master-key-longer-than-thirty-two-characters', PUBLIC_BASE_URL:base });
 const { db, migrate } = await import('../dist/db.js');
+const {createAdminSetupGrant,createOrRecoverAdmin}=await import('../dist/admin-auth.js');
 const { buildApp } = await import('../dist/app.js');
 migrate();
+const password='workspace-layout-password-2026';
+createOrRecoverAdmin('INITIAL',createAdminSetupGrant('INITIAL'),'owner',password,password);
 const app = await buildApp();
 let browser;
 try {
@@ -20,9 +23,9 @@ try {
   page.setDefaultTimeout(9500);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const login=await page.request.post(base+'/api/auth/login',{headers:{origin:base},data:{username:'owner',password}});
+  assert.equal(login.status(),200);
   await page.goto(base + '/overview');
-  await page.locator('#password').fill(process.env.ADMIN_PASSWORD);
-  await page.locator('#login-form button[type=submit]').click();
   await page.locator('#workspace-nav .workspace-collapse').click();
   assert.ok((await page.locator('#workspace-nav').boundingBox()).width < 80);
   await page.reload();

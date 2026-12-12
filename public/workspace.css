@@ -133,3 +133,16 @@ html:not([data-page="calendar"]):not([data-page="content"]):not([data-page="over
   .workspace-chat .chat-head { padding:10px 22px; }
   .workspace-chat .composer { max-width:940px; padding-bottom:12px; }
 }
+
+@media (max-width:760px) {
+  .workspace-chat #shell { grid-template-columns:minmax(0,1fr); }
+  .workspace-chat .top { gap:8px; padding-inline:10px; }
+  .workspace-chat .top-actions { gap:5px; }
+  .workspace-chat .top-actions button { padding:8px 6px; }
+  .workspace-chat :is(.model-select,.composer-options,.top-actions,.chat-head,.send-actions) { min-width:0; }
+  .workspace-chat .composer-bottom { flex-wrap:wrap; }
+}
+@media (max-width:385px) {
+  .workspace-chat .brand span { display:none; }
+  .workspace-chat .brand { font-size:15px; }
+}
