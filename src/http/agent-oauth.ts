@@ -94,7 +94,8 @@ function ownerForm(reply: FastifyReply, uid: string, grant: VerifiedChatGPTGrant
     ? `<p>Разрешения: ${safeScopes}</p><form method="post" action="${interaction}/${uid}">
 <input type="hidden" name="grant" value="${grant.grantVersion}.${grant.tokenVersion}">
 <button name="decision" value="allow">Разрешить</button><button name="decision" value="deny">Отклонить</button></form>`
-    : '<p><a href="/" target="_blank" rel="noopener">Войти в Publikator</a>, затем обновите эту страницу.</p>';
+    : `<p>Уже вошли в Публикатор?</p><p><a href="${interaction}/${uid}">Проверить вход</a></p>
+<p>Иначе <a href="/" target="_blank" rel="noopener">войдите в Публикатор</a> в новой вкладке, вернитесь сюда и нажмите «Проверить вход».</p>`;
   return headers(reply).type('text/html; charset=utf-8').send(
     '<!doctype html><html lang="ru"><meta charset="utf-8"><title>ChatGPT в Publikator</title>' +
     '<h1>Подключение ChatGPT</h1><p>ChatGPT будет обновлять подключение автоматически. Вы можете отозвать доступ в настройках Publikator.</p>' + actions + '</html>',
@@ -246,6 +247,12 @@ export async function registerChatGPTIssuer(app: FastifyInstance) {
         // Chrome must include the same-origin Origin on a navigation form POST.
         // The route hook runs after the global no-referrer default.
         reply.header('Referrer-Policy', 'strict-origin');
+        // The global onSend resets CSP. Chrome also checks the final redirect
+        // against the form page's policy. Allow only the registered callback.
+        if (reply.statusCode === 200) {
+          reply.header('Content-Security-Policy',
+            `default-src 'none'; frame-ancestors 'none'; form-action 'self' ${settings.redirect}; base-uri 'none'`);
+        }
         done(null, payload);
       },
     }, async (request, reply) => {

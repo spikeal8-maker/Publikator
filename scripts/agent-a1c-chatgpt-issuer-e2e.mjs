@@ -14,7 +14,9 @@ const port = reservation.address().port;
 await new Promise((resolve) => reservation.close(resolve));
 const origin = 'http://127.0.0.1:' + port;
 const resource = origin + '/mcp/chatgpt';
-const callback = origin + '/oauth-test-callback';
+// A separate origin catches Chrome blocking a real callback under form-action 'self'.
+// Intercept both ends of the simulated client in Playwright. No external traffic.
+const callback = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const clientId = 'test-static-client';
 const clientSecret = randomBytes(32).toString('base64url');
 const agentId = 'chatgpt-oauth-fixture';
@@ -136,6 +138,7 @@ try {
       const ownerCookie = [cookie, 'publikator_session=' + owner].filter(Boolean).join('; ');
       const form = await fixtureFetch(destination, { headers: { Cookie: ownerCookie } });
       assert.equal(form.status, 200);
+      assert.ok(form.headers.get('content-security-policy').includes("form-action 'self' " + callback + ";"));
       const html = await form.text();
       assert.ok(html.includes('projects:read'));
       assert.ok(!html.includes('publish:request'));
@@ -169,13 +172,13 @@ try {
     }
     await result.body?.cancel();
     destination = new URL(next, destination);
-    assert.equal(destination.origin, origin);
     if (destination.href.startsWith(callback + '?')) {
       assert.equal(destination.searchParams.get('state'), state);
       assert.equal(destination.searchParams.get('iss'), origin);
       code = destination.searchParams.get('code');
       break;
     }
+    assert.equal(destination.origin, origin);
   }
   assert.ok(code);
   assert.equal(approved, 2);
@@ -193,6 +196,13 @@ try {
   // #287: distinguish legacy discovery from already-authorized modern SDK calls.
   // This is the first MCP traffic after a new fixture OAuth grant, before any refresh.
   assert.equal(tokens.expires_in, 300);
+  const checkLifetime = () => {
+    for (const [model, days] of [['Grant', 365], ['PublikatorOAuthBinding', 365], ['RefreshToken', 90]]) {
+      const { ttl } = db.prepare('SELECT max(expires_at) - unixepoch() AS ttl FROM agent_oauth_artifacts WHERE model = ? AND consumed_at IS NULL').get(model);
+      assert.ok(ttl > (days - 1) * 86400 && ttl <= days * 86400 + 5, model + ' lifetime');
+    }
+  };
+  checkLifetime();
   const legacyVersion = '2025-06-18';
   const legacyHeaders = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
   const legacyPost = (accessToken, message, extraHeaders = {}) => fixtureFetch(resource, {
@@ -304,6 +314,7 @@ try {
   assert.equal(rotatedAgain.status, 200, latest.error_description);
   assert.ok(latest.refresh_token && latest.refresh_token !== tokens.refresh_token);
   tokens = latest;
+  checkLifetime();
 
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const context = await browser.newContext();
@@ -312,8 +323,23 @@ try {
   });
   assert.equal(browserLogin.status(), 200);
   const page = await context.newPage();
-  await page.route(callback + '?**', (route) => route.fulfill({ status: 200, body: 'Fixture callback' }));
-  await page.goto(metadata.authorization_endpoint + '?' + query);
+  const start = 'https://chatgpt.com/fixture-connect';
+  await page.route('https://chatgpt.com/**', (route) => {
+    const url = route.request().url();
+    if (url === start) return route.fulfill({ contentType: 'text/html',
+      body: '<a href="' + metadata.authorization_endpoint + '?' + query.toString().replaceAll('&', '&amp;') + '">Connect</a>' });
+    if (url.startsWith(callback + '?')) return route.fulfill({ status: 200, body: 'Fixture callback' });
+    return route.abort();
+  });
+  await page.goto(start);
+  await page.getByRole('link', { name: 'Connect' }).click();
+  const verifyLogin = page.getByRole('link', { name: 'Проверить вход' });
+  await verifyLogin.waitFor();
+  assert.equal(await page.locator('form').count(), 0);
+  const interactionUrl = page.url();
+  await verifyLogin.click();
+  await page.getByRole('button', { name: 'Разрешить' }).waitFor();
+  assert.equal(page.url(), interactionUrl);
   for (let step = 0; step < 2; step += 1) {
     const posted = page.waitForRequest((request) =>
       request.method() === 'POST' && request.url().includes('/oauth/interaction/'));
@@ -322,6 +348,7 @@ try {
   }
   await page.waitForURL(callback + '?**');
   assert.ok(new URL(page.url()).searchParams.get('code'));
+  assert.equal(new URL(page.url()).searchParams.get('state'), state);
 
   // The browser consent flow above issues a second, independent fixture grant.
   // Test parallel refresh on both grants, then replay only the second grant's
