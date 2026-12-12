@@ -138,6 +138,7 @@ try {
       const ownerCookie = [cookie, 'publikator_session=' + owner].filter(Boolean).join('; ');
       const form = await fixtureFetch(destination, { headers: { Cookie: ownerCookie } });
       assert.equal(form.status, 200);
+      assert.ok(form.headers.get('content-security-policy').includes("form-action 'self' " + callback + ";"));
       const html = await form.text();
       assert.ok(html.includes('projects:read'));
       assert.ok(!html.includes('publish:request'));
