@@ -23,7 +23,9 @@ export function mountVideoCopy(host, note) {
   const status = panel.querySelector('[role=status]');
   const video = panel.querySelector('video');
   const picker = control('source');
-  const editor = host.closest('form');
+  video.addEventListener('error',()=>{
+    if (url && video.getAttribute('src')===url) status.textContent = 'Браузер не открыл MP4. Скачайте копию и проверьте её перед добавлением.';
+  });
   const run = control('run');
   const endpoint = '/api/video/copy';
   const abort = new AbortController();
@@ -105,6 +107,7 @@ export function mountVideoCopy(host, note) {
   };
   control('attach').onclick = () => {
     if (active || !output || !panel.isConnected) return;
+    const editor = host.closest('form');
     const input = host.querySelector('#qc-video-file');
     if (input) {
       if (input.disabled) { status.textContent = 'Удалите ранее выбранный ролик или освободите место для видео.'; return; }

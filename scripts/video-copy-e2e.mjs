@@ -61,11 +61,27 @@ try {
   await page.locator('.video-copy summary').click();
   await page.locator('[data-clip=source]').setInputFiles(clip);
   await page.locator('[data-clip=preset]').selectOption('vertical');
+  const copyResponse=page.waitForResponse(r=>r.request().method()==='POST' && r.url().startsWith(endpoint+'?'));
   await page.locator('[data-clip=run]').click();
+  const encoded=await (await copyResponse).body();
+  const attached=path.join(dir,'attached.mp4');
+  await fs.writeFile(attached,encoded);
+  const clipInfo=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',attached],{encoding:'utf8'}));
+  const track=clipInfo.streams.find(s=>s.codec_type==='video');
+  assert.deepEqual([track.width,track.height],[1080,1920]);
+  assert.equal(clipInfo.streams.find(s=>s.codec_type==='audio')?.codec_name,'aac');
+  // Check exact bytes across the handoff even on headless runners without H.264 playback.
+  const mediaBytes=async selector=>Buffer.from(await page.locator(selector).evaluate(async node=>{
+    if(!node.src.startsWith('blob:'))throw Error('Missing local MP4');
+    const blob=await (await fetch(node.src)).blob();
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }));
   await page.locator('[data-clip=result]:visible').waitFor();
   assert.equal(await page.locator('#qc-video-preview video').count(),0);
+  assert.deepEqual(await mediaBytes('[data-clip=result] video'),encoded);
   await page.locator('[data-clip=attach]').click();
-  await page.waitForFunction(()=>document.querySelector('#qc-video-preview video')?.videoHeight===1920);
+  assert.deepEqual(await mediaBytes('#qc-video-preview video'),encoded);
+  assert.match(await page.locator('#qc-video-preview').innerText(),/clip-vertical\.mp4/);
   assert.equal(db.prepare('SELECT count(*) n FROM posts').get().n,0);
   assert.equal(db.prepare('SELECT count(*) n FROM media').get().n,0);
   assert.deepEqual(await fs.readFile(clip),original);
