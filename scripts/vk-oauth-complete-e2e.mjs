@@ -21,7 +21,7 @@ process.env.VK_OAUTH_CLIENT_SECRET = CLIENT_SECRET;
 process.env.VK_OAUTH_REDIRECT_URI = REDIRECT_URI;
 
 const { db, migrate } = await import('../dist/db.js');
-const { decryptJson } = await import('../dist/crypto.js');
+const { encryptJson, decryptJson } = await import('../dist/crypto.js');
 const { saveCapabilityProfile, readCapabilityProfile } = await import('../dist/social-credential-capability.js');
 const { buildApp } = await import('../dist/app.js');
 migrate();
@@ -30,6 +30,9 @@ await app.ready();
 
 const originalFetch = globalThis.fetch;
 const calls = [];
+const GROUP_TOKEN = 'fixture-group-secret-for-oauth';
+let allowWall = true;
+let allowVideo = false;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(String(input));
   if (url.origin === 'https://oauth.vk.com' && url.pathname === '/access_token') {
@@ -47,19 +50,27 @@ globalThis.fetch = async (input, init = {}) => {
   assert.ok(method, `unexpected fetch ${url.origin}${url.pathname}`);
   calls.push(method);
   const body = new URLSearchParams(String(init.body || ''));
+  if (body.get('access_token') === GROUP_TOKEN) {
+    if (method === 'groups.getTokenPermissions') return Response.json({
+      response: { permissions: allowWall ? [{name:'wall'}] : [] }
+    });
+    assert.equal(method, 'groups.getById');
+    assert.equal(body.has('group_id'), false);
+    return Response.json({response:{groups:[{id:234903751,name:'Test group'}]}});
+  }
   assert.equal(body.get('access_token'), USER_TOKEN);
   if (method === 'groups.getTokenPermissions') return new Response(JSON.stringify({
     error: { error_code: 27, error_msg: 'This method is unavailable for USER token' }
   }), { status: 200, headers: { 'content-type': 'application/json' } });
   if (method === 'account.getAppPermissions') return new Response(JSON.stringify({
-    response: 8192
+    response: allowVideo ? 8208 : 8192
   }), { status: 200, headers: { 'content-type': 'application/json' } });
   if (method === 'users.get') return new Response(JSON.stringify({
     response: [{ id: 123, first_name: 'Test', last_name: 'User', screen_name: 'testuser' }]
   }), { status: 200, headers: { 'content-type': 'application/json' } });
   if (method === 'groups.getById') {
     assert.equal(body.get('group_id'), '234903751');
-    return new Response(JSON.stringify({ response: { groups: [{ id: 234903751, name: 'Test group', screen_name: 'testgroup' }] } }), {
+    return new Response(JSON.stringify({ response: { groups: [{ id: 234903751, name: 'Test group', screen_name: 'testgroup', is_admin: 1 }] } }), {
       status: 200, headers: { 'content-type': 'application/json' }
     });
   }
@@ -190,6 +201,64 @@ try {
   assert.notEqual(afterRenewalProfile.profileFingerprint, beforeRenewalProfile.profileFingerprint,
     'new credential_version invalidates prior FULL fingerprint');
   assert.equal(calls.filter((item) => item === 'wall.post').length, 0);
+
+  // VK-OAUTH-GROUP-001. A verified GROUP must remain the wall publisher.
+  const { replaceSocialAccountCredentials } = await import('../dist/social-credential-capability.js');
+  const accountId = rows[0].id;
+  replaceSocialAccountCredentials(accountId, encryptJson({
+    authKind:'COMMUNITY', destinationKind:'COMMUNITY', groupId:'234903751',
+    accessToken:GROUP_TOKEN, apiVersion:'5.199'
+  }));
+  db.prepare("UPDATE social_accounts SET name='Original group',enabled=0 WHERE id=?").run(accountId);
+  const readGroup = () => db.prepare('SELECT * FROM social_accounts WHERE id=?').get(accountId);
+  const begin = async () => {
+    const started = await app.inject({method:'GET',url:startUrl,headers:{cookie}});
+    return new URL(started.json().authorizationUrl).searchParams.get('state');
+  };
+  const complete = async nonce => {
+    const response = await app.inject({method:'GET',url:'/api/vk/oauth/callback?state='+nonce+'&code=test-code'});
+    assert.equal(response.statusCode,302);
+    const id = new URL(response.headers.location,'https://publisher.example.test').searchParams.get('vk_oauth_result');
+    const result = await app.inject({method:'GET',url:'/api/vk/oauth/result?ticket='+id,headers:{cookie}});
+    assert.equal(result.statusCode,200);
+    for (const secret of [GROUP_TOKEN,USER_TOKEN,CLIENT_SECRET]) {
+      assert.equal((JSON.stringify(response.headers)+result.body).includes(secret),false);
+    }
+    return result.json();
+  };
+  const original = readGroup();
+  allowWall = false;
+  assert.equal((await complete(await begin())).ok,false);
+  assert.deepEqual(readGroup(),original);
+  allowWall = true;
+  allowVideo = true;
+  const stale = await begin();
+  const consent = await begin();
+  const ok = await complete(consent);
+  assert.equal(ok.ok,true,JSON.stringify(ok));
+  assert.match(ok.message,/Основной ключ сообщества сохранён/);
+  const attached = readGroup();
+  const roles = decryptJson(attached.credentials_encrypted);
+  assert.equal(roles.accessToken,GROUP_TOKEN);
+  assert.equal(roles.uploadAccessToken,USER_TOKEN);
+  assert.equal(roles.authKind,'COMMUNITY');
+  assert.equal(roles.uploadUserId,'123');
+  assert.equal(roles.groupId,'234903751');
+  assert.equal(roles.videoPublishReady,true);
+  assert.equal(roles.photoPublishReady,true);
+  assert.equal(roles.textPublishReady,true);
+  assert.equal(attached.name,original.name);
+  assert.equal(attached.enabled,0);
+  assert.equal(attached.credential_version,original.credential_version+1);
+  assert.equal(readCapabilityProfile(accountId).profileCurrent,true);
+  assert.equal((await complete(stale)).ok,false);
+  const reused = await app.inject({method:'GET',url:'/api/vk/oauth/callback?state='+consent+'&code=test-code'});
+  assert.equal(reused.statusCode,400);
+  allowVideo = false;
+  assert.equal((await complete(await begin())).ok,false,'never silently lose verified video');
+  assert.deepEqual(readGroup(),attached);
+  assert.equal(calls.includes('wall.post'),false);
+  assert.equal(calls.includes('video.save'),false);
 
   const source = await fs.readFile(new URL('../public/operator-pages-v4.js', import.meta.url), 'utf8');
   assert.match(source, /operator-vk-oauth/);

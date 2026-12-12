@@ -546,6 +546,18 @@ export async function activatePendingVkAccount(accountId: string): Promise<Socia
   return { account: accountView(accountRow(accountId)), capabilityProfile: readCapabilityProfile(accountId) };
 }
 
+function requireNoPendingPublications(before: SocialAccountRow): void {
+  // Account credentials are read at publish time, so replacing a destination
+  // while an approved/retryable intent exists would redirect that intent.
+  // Check in the same SQLite transaction as the credential version change.
+  const pending = db.prepare(`SELECT 1 FROM post_targets t JOIN posts p ON p.id=t.post_id
+    WHERE t.account_id=? AND t.enabled=1 AND t.state <> 'PUBLISHED'
+      AND p.ready_revision_id IS NOT NULL
+      AND p.status IN ('READY','QUEUED','PUBLISHING','PARTIAL','FAILED') LIMIT 1`)
+    .get(before.id);
+  if (pending) requestError(before.platform === 'max' ? 'MAX: для смены чата сначала завершите готовые и незавершённые публикации этого подключения. Можно добавить новый чат.' : 'VK: для изменения ключа сначала завершите готовые и незавершённые публикации этого подключения.');
+}
+
 /** OAuth renewal or operator-controlled replacement. Never retain prior READY. */
 export async function replaceAndCheckSocialAccount(input: {
   accountId: string;
@@ -565,15 +577,7 @@ export async function replaceAndCheckSocialAccount(input: {
   db.transaction(() => {
     requireSameCredentialVersion(input.accountId, before);
     if (input.protectPendingPublications) {
-      // Account credentials are read at publish time, so replacing a destination
-      // while an approved/retryable intent exists would redirect that intent.
-      // Check in the same SQLite transaction as the credential version change.
-      const pending = db.prepare(`SELECT 1 FROM post_targets t JOIN posts p ON p.id=t.post_id
-        WHERE t.account_id=? AND t.enabled=1 AND t.state <> 'PUBLISHED'
-          AND p.ready_revision_id IS NOT NULL
-          AND p.status IN ('READY','QUEUED','PUBLISHING','PARTIAL','FAILED') LIMIT 1`)
-        .get(input.accountId);
-      if (pending) requestError(before.platform === 'max' ? 'MAX: для смены чата сначала завершите готовые и незавершённые публикации этого подключения. Можно добавить новый чат.' : 'VK: для изменения ключа сначала завершите готовые и незавершённые публикации этого подключения.');
+      requireNoPendingPublications(before);
     }
     replaceSocialAccountCredentials(input.accountId, encryptJson(normalized));
     db.prepare('UPDATE social_accounts SET name=?,enabled=0,updated_at=? WHERE id=?')
@@ -676,4 +680,40 @@ export async function configureVkUploadCredential(input: {accountId: string; upl
   if (!uploadAccessToken) requestError('Введите пользовательский ключ VK.');
   return replaceAndCheckSocialAccount({ accountId: before.id, name: before.name, credentials: {...stored, uploadAccessToken},
     expectedCredentialVersion: before.credential_version, activateIfReady: before.enabled === 1, protectPendingPublications: true });
+}
+
+
+/** Inspect the combined roles before changing a working community connection. */
+export async function attachVkOauthUploader(input: {
+  accountId: string; expectedCredentialVersion: number; groupId: string; userId: string; uploadAccessToken: string;
+}): Promise<{ videoReady: boolean }> {
+  const before = accountRow(input.accountId);
+  if (before.platform !== 'vk' || before.credential_version !== input.expectedCredentialVersion) {
+    throw new SocialCredentialVersionConflictError();
+  }
+  const stored = decryptJson<Record<string, unknown>>(before.credentials_encrypted);
+  if (stored.authKind !== 'COMMUNITY' || String(stored.groupId) !== input.groupId || !input.userId) {
+    requestError('VK: не удалось подтвердить подключение сообщества.');
+  }
+  const candidate = normalizeCredentials('vk', { ...stored, uploadAccessToken: input.uploadAccessToken });
+  const inspected = redactInspectionSecrets(await credentialInspector('vk', candidate), candidate);
+  const profile = profileInput('vk', inspected);
+  const built = buildCapabilityProfile(profile);
+  const checked = verifiedPublisherCredentials('vk', candidate, inspected, built);
+  if (checked.authKind !== 'COMMUNITY' || checked.groupId !== input.groupId ||
+      !checked.textPublishReady || !checked.photoPublishReady || checked.uploadUserId !== input.userId ||
+      (checked.videoPublishReady && checked.videoUploadUserId !== input.userId) ||
+      (stored.videoPublishReady && !checked.videoPublishReady)) {
+    requestError('VK: не удалось подтвердить права на загрузку. Подключение сохранено без изменений.');
+  }
+  const metadata = checkFailureMetadata(built, inspected);
+  db.transaction(() => {
+    requireSameCredentialVersion(before.id, before);
+    requireNoPendingPublications(before);
+    replaceSocialAccountCredentials(before.id, encryptJson(checked));
+    saveCapabilityProfile(before.id, {
+      ...profile, lastCheckCode: metadata.code, lastCheckMessage: metadata.message
+    });
+  }).immediate();
+  return { videoReady: checked.videoPublishReady === true };
 }
