@@ -1,3 +1,4 @@
+import { composePostText } from '../owner-ai-composer.js';
 import { changeDraftSchema, collectOwnerConsoleStatus, prepareOwnerChangeDraft } from '../owner-console.js';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -29,6 +30,13 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
   app.addHook('onClose',async()=>{await stopAllAiRuns();});
   app.get('/api/assistant/status',async(req,reply)=>{try{owner(req);return {enabled:true,role:'OWNER_ADMIN',mcpPath:'/mcp',mcpUrl:(config.publicBaseUrl||'http://127.0.0.1:8080')+'/mcp',authentication:'owner-issued bearer key',oauthAvailable:Boolean(chatgpt),chatgptMcpUrl:chatgpt?.url??null,chatgptAgentId:chatgpt?.agentId??null,tools:registry.tools.map(t=>({name:t.name,description:t.description,readOnly:t.readOnly})),operationCount:registry.operations.size,cloudClientConnectionVerified:false};}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/connections',async(req,reply)=>{try{const a=owner(req);return {connections:listAiConnections(a.ownerId)};}catch(e){return fail(reply,e);}});
+  app.post('/api/assistant/compose-text', {bodyLimit: 100000}, async (req,reply) => {
+    try {
+      const actor = owner(req,true);
+      reply.header('Cache-Control','no-store');
+      return await composePostText(actor.ownerId,req.body);
+    } catch (e) { return fail(reply,e); }
+  });
   app.post('/api/assistant/discover-models',{bodyLimit:16384},async(req,reply)=>{try{const a=owner(req,true);return await discoverAiModels(a.ownerId,req.body);}catch(e){return fail(reply,e);}});
   app.post('/api/assistant/connections',{bodyLimit:16384},async(req,reply)=>{try{const a=owner(req,true);return (req.body as { verify?: boolean } | undefined)?.verify === true ? await saveVerifiedAiConnection(a.ownerId,req.body) : saveAiConnection(a.ownerId,req.body);}catch(e){return fail(reply,e);}});
   app.patch<{ Params: { id: string } }>('/api/assistant/connections/:id/access',{bodyLimit:4096},async(req,reply)=>{
