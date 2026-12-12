@@ -82,20 +82,24 @@ function currentGrant(agentId: string): VerifiedChatGPTGrant | null {
   return { agentId, grantVersion: row.grantVersion, tokenVersion: row.tokenVersion, scopeIds: scopes };
 }
 
-function headers(reply: FastifyReply) {
+function headers(reply: FastifyReply, callback?: string) {
+  // Chrome applies form-action to redirects after a form submission too.
+  // Only the owner form can use the callback validated at startup.
+  const formAction = callback ? "'self' " + callback : "'self'";
   return reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer')
     .header('X-Content-Type-Options', 'nosniff').header('X-Frame-Options', 'DENY')
-    .header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+    .header('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'; form-action ${formAction}; base-uri 'none'`);
 }
 
-function ownerForm(reply: FastifyReply, uid: string, grant: VerifiedChatGPTGrant, scopes: string[], loggedIn: boolean) {
+function ownerForm(reply: FastifyReply, uid: string, grant: VerifiedChatGPTGrant, scopes: string[], loggedIn: boolean, callback: string) {
   const safeScopes = scopes.filter((scope) => /^[a-z][a-z:._-]{1,90}$/.test(scope)).join(', ');
   const actions = loggedIn
     ? `<p>Разрешения: ${safeScopes}</p><form method="post" action="${interaction}/${uid}">
 <input type="hidden" name="grant" value="${grant.grantVersion}.${grant.tokenVersion}">
 <button name="decision" value="allow">Разрешить</button><button name="decision" value="deny">Отклонить</button></form>`
-    : '<p><a href="/" target="_blank" rel="noopener">Войти в Publikator</a>, затем обновите эту страницу.</p>';
-  return headers(reply).type('text/html; charset=utf-8').send(
+    : `<p>Уже вошли в Публикатор?</p><p><a href="${interaction}/${uid}">Проверить вход</a></p>
+<p>Иначе <a href="/" target="_blank" rel="noopener">войдите в Публикатор</a> в новой вкладке, вернитесь сюда и нажмите «Проверить вход».</p>`;
+  return headers(reply, loggedIn ? callback : undefined).type('text/html; charset=utf-8').send(
     '<!doctype html><html lang="ru"><meta charset="utf-8"><title>ChatGPT в Publikator</title>' +
     '<h1>Подключение ChatGPT</h1><p>ChatGPT будет обновлять подключение автоматически. Вы можете отозвать доступ в настройках Publikator.</p>' + actions + '</html>',
   );
@@ -260,7 +264,7 @@ export async function registerChatGPTIssuer(app: FastifyInstance) {
         }
         const requested = new Set(String(details.params.scope ?? '').split(' '));
         return ownerForm(reply, details.uid, live, live.scopeIds.filter((scope) => requested.has(scope)),
-          Boolean(sessionAdmin(request.cookies.publikator_session)));
+          Boolean(sessionAdmin(request.cookies.publikator_session)), settings.redirect);
       } catch {
         return headers(reply).code(400).send('Сеанс подключения недействителен.');
       }
