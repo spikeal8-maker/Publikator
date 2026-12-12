@@ -1,3 +1,4 @@
+import { mountMaxStoryHelp } from './max-story-handoff.js';
 import { mountSocialPreview } from './social-post-preview-v1.js';
 import { publicationFormatLabel, scheduleModeLabel, sourceLabel, statusLabel } from './presentation-labels.js';
 import { openRevisionHistory } from './revision-history-v1.js';
@@ -198,6 +199,9 @@ async function openContentInspector(postId) {
     <div class="row-actions inspector-actions">${actionButtons(post)}<button type="button" class="secondary inspector-close">Закрыть</button></div>
     <div class="error inspector-error"></div>
   </div>`;
+  overlay.querySelectorAll('.inspector-targets > .inspector-target').forEach((row, index) => {
+    mountMaxStoryHelp(row, post, post.targets[index]);
+  });
   document.body.append(overlay);
   const richHost=overlay.querySelector('[data-inspector-rich-text]');
   if(richHost)renderRichText(richHost,post.bodyRich);

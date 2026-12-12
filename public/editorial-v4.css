@@ -78,3 +78,9 @@
   .revision-field-diff dd { grid-template-columns:1fr; }
   .revision-fallback { grid-template-columns:1fr; }
 }
+
+.inspector-target .max-story-help { min-width:0; overflow-wrap:anywhere; }
+.max-story-help summary { cursor:pointer; font-weight:600; }
+.max-story-help p { margin:8px 0; line-height:1.45; }
+.max-story-help button { max-width:100%; white-space:normal; }
+.max-story-help [role="status"] { display:block; margin-top:4px; }
