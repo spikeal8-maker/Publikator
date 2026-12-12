@@ -99,7 +99,17 @@ html:not([data-page="calendar"]):not([data-page="content"]):not([data-page="over
   /* A resized or restored overview may be scrolled to the first chart.
      Keep its help and period controls in the same flow as the title. */
   html[data-page="overview"] #app main > header { position:relative; }
-  #app main > header h1 { font-size:16px; overflow-wrap:anywhere; }
+  #app main > header h1 { font-size:16px; overflow-wrap:normal; }
+  #app #legacy-migration-note { padding:2px 4px; max-width:96px; font-size:11px; line-height:1.15; white-space:normal; }
+  html[data-page="overview"] #app main > header { gap:5px; }
+  html[data-page="overview"] #app .ui-header-copy { gap:6px; min-width:max-content; }
+  html[data-page="overview"] #app #page-title { white-space:nowrap; }
+  html[data-page="overview"] #app .ui-overview-date { font-size:11px; }
+  @media (max-width:360px) {
+    html[data-page="overview"] #app .ui-header-copy { align-items:flex-start; flex-direction:column; gap:0; }
+    html[data-page="overview"] #app #page-title { line-height:18px!important; }
+    html[data-page="overview"] #app .ui-overview-date { line-height:13px; }
+  }
   #app .ui-mobile-menu, #app .workspace-add { flex:none; height:34px; min-height:34px; width:34px; padding:0; place-items:center; }
   #app .workspace-add { display:grid; font:500 22px/1 system-ui; background:var(--workspace-blue); color:white; border:0; border-radius:9px; }
   #app .ui-header-copy { flex:1; }

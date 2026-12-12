@@ -32,6 +32,17 @@ try {
   await page.locator('html.workspace-compact #workspace-nav').waitFor();
   await page.locator('.workspace-collapse').click();
   assert.ok((await page.locator('#workspace-nav').boundingBox()).width >= 200);
+  // A legacy account shows an additional action beside the title and date.
+  await page.locator('#legacy-migration-note').evaluate(node=>node.classList.remove('hidden'));
+  for(const width of [320,390]) {
+    await page.setViewportSize({width,height:800});
+    const copy=await page.locator('.ui-header-copy').boundingBox();
+    const header=await page.locator('main > header').boundingBox();
+    assert.ok(copy.y>=header.y && copy.y+copy.height<=header.y+header.height,JSON.stringify({width,copy,header}));
+    await page.locator('.overview-chart .overview-help summary').click();
+    await page.locator('.overview-chart .overview-help[open] summary').click();
+  }
+  await page.setViewportSize({width:1366,height:768});
   const routes = await page.locator('#workspace-nav [data-route]').evaluateAll(nodes => nodes.map(n => n.dataset.route));
   assert.ok(routes.length >= 12);
   for (const route of routes) {
