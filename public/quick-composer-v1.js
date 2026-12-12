@@ -1,3 +1,4 @@
+import { mountCover } from './composer-cover.js';
 import { mountComposerAi } from './composer-ai.js';
 import { mountComposerLayout, mountMediaGuide, updateMediaGuide } from './composer-layout-v1.js';
 import { mountSocialPreview } from './social-post-preview-v1.js';
@@ -132,7 +133,7 @@ export async function openQuickComposer(options = {}) {
         list.map((account) => '<label class="qc-account' + (account.enabled ? '' : ' is-disabled') + '">' +
           '<input type="checkbox" name="qc-account" value="' + html(account.id) + '"' +
           (account.enabled ? '' : ' disabled') + '><span>' + html(accountLabel(account)) + '</span>' +
-          (account.enabled ? '' : '<small>Подключение отключено</small>') +
+          (account.enabled ? '<small data-format-hint hidden></small>' : '<small>Подключение отключено</small>') +
           '</label>').join('') + '</section>';
     }).join('');
     const projectOptions = projects.map((project) =>
@@ -234,6 +235,16 @@ export async function openQuickComposer(options = {}) {
       layout:root.querySelector('.qc-main'),footer:root.querySelector('.qc-footer')});
     mountMediaGuide(root.querySelector('#qc-media'));
     const status = root.querySelector('#qc-status');
+    mountCover({
+      host:root.querySelector('#qc-media'),
+      getText:()=>text.value,
+      locked:()=>state.busy || state.finished || state.uncertainPublish,
+      add(file) {
+        const count=state.pending.length;
+        addFiles([file]);
+        return state.pending.length>count;
+      }
+    });
     const selectedIds = () => [...root.querySelectorAll('input[name="qc-account"]:checked')].map((input) => input.value);
     const checkedAccounts = () => state.accounts.filter((account) => selectedIds().includes(account.id));
     const pendingList = root.querySelector('#qc-images');
@@ -684,6 +695,24 @@ export async function openQuickComposer(options = {}) {
       root.querySelector('#qc-missing-video').classList.toggle('is-visible',
         state.recoveryRequiresVideo && !state.video);
     }
+    function updateRecipientHints() {
+      const photoCount = state.pending.length;
+      const formats = [];
+      if (photoCount) formats.push(photoCount > 1 ? 'CAROUSEL' : 'IMAGE');
+      if (state.video) formats.push('VIDEO');
+      if (!formats.length) formats.push('TEXT');
+      const labels = { TEXT:'текст', IMAGE:'фото', CAROUSEL:'альбом', VIDEO:'видео' };
+      for (const input of root.querySelectorAll('input[name="qc-account"]:not(:disabled)')) {
+        const account = state.accounts.find(a => a.id === input.value);
+        const profile = account?.capabilityProfile;
+        const hint = input.closest('label').querySelector('[data-format-hint]');
+        if (!hint) continue;
+        const missing = formats.filter(format=>!profile?.profileCurrent || profile.semantic?.publicationReadiness?.[format]?.state !== 'READY');
+        hint.textContent = missing.length ? 'Проверить: ' + missing.map(key=>labels[key]).join(', ') : '';
+        hint.hidden = !missing.length;
+        hint.title = 'Предварительные данные подключения. Перед отправкой выполняется полная проверка.';
+      }
+    }
     function syncMediaInputs() {
       const locked = state.busy || state.finished || state.uncertainPublish;
       const cannotAddPhotos = locked || state.pending.length + Number(Boolean(state.video)) >= 10;
@@ -692,6 +721,7 @@ export async function openQuickComposer(options = {}) {
       root.querySelector('#qc-video-file').disabled = cannotAddVideo;
       root.querySelector('#qc-drop').classList.toggle('is-disabled', cannotAddPhotos);
       root.querySelector('#qc-video-drop').classList.toggle('is-disabled', cannotAddVideo);
+      updateRecipientHints();
       updateMediaGuide(root.querySelector('#qc-media'),{images:state.pending.length,video:Boolean(state.video)});
     }
     function updateCaptionPreview() {
@@ -715,6 +745,10 @@ export async function openQuickComposer(options = {}) {
         const card = document.createElement('div');
         card.className = 'qc-image';
         const img = document.createElement('img');
+        img.addEventListener('load', () => {
+          caption.textContent = img.naturalWidth + ' × ' + img.naturalHeight + ' · ' + item.file.name;
+          caption.title = item.file.name;
+        });
         img.src = item.url;
         img.alt = item.file.name;
         const caption = document.createElement('span');
@@ -851,7 +885,16 @@ export async function openQuickComposer(options = {}) {
       const locked = state.busy || state.finished || state.uncertainPublish;
       moves[0].disabled = !position || locked; moves[1].disabled = position === state.pending.length || locked;
       moves.forEach((button, index) => button.onclick = () => { if (state.busy || state.finished || state.uncertainPublish) return; item.position = position + (index ? 1 : -1); markDirty(); redrawVideo(); });
-      meta.append(title, size, order, remove);
+      const dimensions = document.createElement('span');
+      preview.addEventListener('loadedmetadata', () => {
+        if (!preview.videoWidth || !preview.videoHeight) return;
+        const seconds = Number.isFinite(preview.duration) ? Math.round(preview.duration) : null;
+        const duration = seconds === null ? '' : ' · ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+        const ratio = preview.videoWidth / preview.videoHeight;
+        const shape = Math.abs(ratio - 1) < .01 ? 'квадратное' : ratio > 1 ? 'горизонтальное' : 'вертикальное';
+        dimensions.textContent = preview.videoWidth + ' × ' + preview.videoHeight + duration + ' · ' + shape;
+      });
+      meta.append(title, size, dimensions, order, remove);
       card.append(preview, meta);
       host.append(card);
       syncMediaInputs();
@@ -1442,7 +1485,7 @@ export async function openQuickComposer(options = {}) {
       setStatus('Обнаружена незавершённая серверная операция. Сначала проверьте список публикаций.', true);
     }
     mountComposerAi({
-      host:textHost, request,
+      host:textHost, request, getText:()=>text.value,
       locked:()=>state.busy || state.finished || state.uncertainPublish,
       append(value) {
         const before = richEditor.getDocument();

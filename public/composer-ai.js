@@ -1,5 +1,5 @@
 // A proposal never enters composer state or recovery until the owner inserts it.
-export function mountComposerAi({host,request,locked,append}) {
+export function mountComposerAi({host,request,locked,append,getText}) {
   const panel = document.createElement('details');
   panel.className = 'qc-ai';
   panel.innerHTML = `
@@ -8,6 +8,7 @@ export function mountComposerAi({host,request,locked,append}) {
       <div><a href="/assistant.html" target="_blank" rel="noopener">Настроить модели в чате</a></div>
       <label>Модель<select id="qc-ai-model"></select></label>
       <label>Тема и пожелания<input id="qc-ai-topic" maxlength="500" placeholder="Например, короткий анонс мастерской"></label>
+      <button type="button" class="qc-subtle" id="qc-ai-use-text">Взять за основу текст публикации</button>
       <label>Материал из статьи или таблицы<textarea id="qc-ai-material" maxlength="20000" rows="4" placeholder="Вставьте текст или факты. Ссылки не открываются."></textarea></label>
       <small>Можно скопировать две соседние ячейки «Тема» и «Материал» и вставить их в поле темы. Модель получит только эти два поля. Облачный запрос может быть платным.</small>
       <div class="qc-buttons"><button type="button" class="qc-subtle" id="qc-ai-generate">Подготовить текст</button></div>
@@ -22,6 +23,20 @@ export function mountComposerAi({host,request,locked,append}) {
   const models = el('model'), topic = el('topic'), material = el('material');
   const status = el('status'), result = el('result'), proposal = el('proposal');
   let loading = false, generating = false;
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target === topic) event.preventDefault();
+  });
+  el('use-text').onclick = () => {
+    if (generating || locked()) return;
+    const source = getText?.().trim();
+    if (!source) { status.textContent='Сначала введите текст публикации.'; return; }
+    if (source.length > material.maxLength) { status.textContent='Скопируйте нужную часть поста в поле материала.'; return; }
+    if (material.value && material.value !== source && !window.confirm('Заменить исходный материал текстом публикации?')) return;
+    material.value = source;
+    if (!topic.value) topic.value = 'Предложи короткую версию поста, сохрани факты и тон автора.';
+    status.textContent = 'Проверьте материал и выберите модель. Запрос ещё не отправлен.';
+    topic.focus();
+  };
   panel.addEventListener('toggle',async () => {
     if (!panel.open || loading || generating || locked()) return;
     loading = true;

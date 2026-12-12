@@ -1,3 +1,5 @@
+import { mountCover } from './composer-cover.js';
+import { mountComposerAi } from './composer-ai.js';
 import { openQuickComposer } from './quick-composer-v1.js';
 import { mountComposerLayout, mountMediaGuide } from './composer-layout-v1.js';
 import { mountSocialPreview, previewMedia } from './social-post-preview-v1.js';
@@ -435,6 +437,23 @@ async function postEditor(postId,options={}){
       bodyFallback.dispatchEvent(new Event('input',{bubbles:true}));
     }
   });
+  if (post && mediaBlock && post.publication_kind === 'FEED') {
+    const locked=()=>!form.isConnected || form.dataset.mediaBusy==='1' || richEditor.surface.contentEditable==='false';
+    const getText=()=>richEditor.getPlainText();
+    mountComposerAi({
+      host:form.querySelector('[data-rich-text-editor]'), request:api, locked, getText,
+      append(value) {
+        const before=richEditor.getDocument();
+        const extra=plainTextToRichDocument(value);
+        richEditor.setDocument(getText().trim()?{...before,content:[...before.content,...extra.content]}:extra);
+        richEditor.focus();
+      }
+    });
+    mountCover({host:mediaBlock,getText,locked,edit:true,add(file){
+      if(!form.uploadPublicationFiles || form.querySelector('#media-file')?.disabled) return false;
+      return form.uploadPublicationFiles([file]);
+    }});
+  }
   const projectSelect=form.querySelector('select[name="projectId"]');
   const blockPicker=form.querySelector('#reusable-block-picker');
   const refreshReusableBlocks=()=>renderReusableBlockSelect(form,reusableBlocks);
