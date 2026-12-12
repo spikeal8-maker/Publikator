@@ -173,6 +173,27 @@ try {
   assert.equal(unchanged.statusCode, 200, unchanged.body);
   assert.equal(unchanged.json().summary.unchangedRows, 1);
 
+  // GS-PREVIEW-001: old digest, identical normalized content, no writes on preview.
+  const previewSheet = () => request('POST', `/api/google-sheets/connectors/${connector.id}/preview`, {});
+  const writesBefore = writeBackBodies.length;
+  const legacyHash = 'a'.repeat(64);
+  db.prepare("UPDATE posts SET source_payload_hash=?,status='PUBLISHED' WHERE id=?").run(legacyHash,post.id);
+  const oldPublished = db.prepare('SELECT * FROM posts WHERE id=?').get(post.id);
+  const equivalent = await previewSheet();
+  assert.equal(equivalent.statusCode,200,equivalent.body);
+  assert.equal(equivalent.json().summary.unchangedRows,1,equivalent.body);
+  assert.equal(equivalent.json().canApply,true);
+  sheetValues = [header, row('sheet-001','From Google','Changed in sheet','rev-2')];
+  const immutable = await previewSheet();
+  assert.equal(immutable.json().summary.errors,1);
+  assert.equal(immutable.json().canApply,false);
+  assert.deepEqual(db.prepare('SELECT * FROM posts WHERE id=?').get(post.id),oldPublished);
+  db.prepare("UPDATE posts SET source_payload_hash=?,status='DRAFT' WHERE id=?").run(post.source_payload_hash,post.id);
+  const reused = await previewSheet();
+  assert.equal(reused.json().summary.errors,1);
+  assert.equal(reused.json().canApply,false);
+  assert.equal(writeBackBodies.length,writesBefore);
+
   sheetValues = [header, row('sheet-001', 'From Google', 'Body v3', 'rev-3')];
   const updatePreview = await request('POST', `/api/google-sheets/connectors/${connector.id}/preview`, {});
   assert.equal(updatePreview.json().summary.updateRows, 1);
@@ -251,6 +272,17 @@ try {
   commitContentEdit(post.id, post.content_version, 'manual', () => {
     db.prepare('UPDATE posts SET body=? WHERE id=?').run('Manual local edit', post.id);
   });
+  const beforeConflict = db.prepare('SELECT * FROM posts WHERE id=?').get(post.id);
+  sheetValues = [header, row('sheet-001','From Google','Body v3','rev-3',{contentFormat:'CAROUSEL'})];
+  const localConflict = await previewSheet();
+  assert.equal(localConflict.json().summary.conflicts,1,localConflict.body);
+  assert.equal(localConflict.json().summary.errors,0);
+  assert.equal(localConflict.json().canApply,false);
+  const blocked = await request('POST', `/api/google-sheets/connectors/${connector.id}/apply`, {
+    confirm:'IMPORT', previewSha:localConflict.json().sourceSnapshotSha256
+  });
+  assert.ok(blocked.statusCode >= 400 && blocked.statusCode < 500);
+  assert.deepEqual(db.prepare('SELECT * FROM posts WHERE id=?').get(post.id),beforeConflict);
   sheetValues = [header, row('sheet-001', 'From Google', 'Body from Sheet after local edit', 'rev-4')];
   const conflict = await request('POST', `/api/google-sheets/connectors/${connector.id}/preview`, {});
   assert.equal(conflict.statusCode, 200, conflict.body);

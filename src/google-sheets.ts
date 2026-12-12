@@ -315,7 +315,10 @@ function sourceAction(values: unknown[][]): void {
 
 function reclassifyForGoogleSheets(validation: V3Validation, connectorId: string): V3Validation {
   const rows = validation.rows.map((input) => {
-    if (!input.normalized) return input;
+    // The v3 validator resolves gs: bindings against google_sheets directly.
+    // Preserve its semantic comparison (including old hashes) and local edits.
+    // A second hash-only comparison cannot distinguish either from revision reuse.
+    if (!input.normalized || input.classification === 'UNCHANGED' || input.classification === 'CONFLICT') return input;
     const row: any = { ...input.normalized };
     const existing = db.prepare(`SELECT id,content_version,imported_content_version,source_revision,source_payload_hash,status
       FROM posts WHERE source_type='google_sheets' AND source_ref=?`).get(sourceRef(connectorId, row.externalId)) as any;

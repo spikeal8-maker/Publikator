@@ -492,7 +492,7 @@ jobs:
       - name: Content plan v3 idempotency and conflict contract
         run: node scripts/content-plan-v3-e2e.mjs
 
-      - name: CP2-005 Google Sheets connector
+      - name: CP2-005 Google Sheets connector and GS-PREVIEW-001 historical rows
         run: node scripts/cp2-005-google-sheets-e2e.mjs
 
       - name: CP2-006A Google Drive media binding
