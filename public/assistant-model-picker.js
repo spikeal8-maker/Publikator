@@ -17,7 +17,7 @@ export function createModelPicker({api, getConnections, getEditId, onDiscoveryFa
   };
   const url = () => { try { return address(); } catch { return ''; } };
   const isLocal = () => ['ollama','llamacpp'].includes(kind());
-  const key = () => isLocal() ? '' : $('provider-key').value.trim();
+  const key = () => kind() === 'ollama' ? '' : $('provider-key').value.trim();
   const oldConnection = () => getConnections().find(x => x.id === getEditId());
   const message = (text, level='') => {
     $('models-status').textContent = text;
@@ -45,6 +45,13 @@ export function createModelPicker({api, getConnections, getEditId, onDiscoveryFa
   }
   function compatibleSavedKey() {
     const existing = oldConnection();
+    if (kind() === 'llamacpp' && existing?.provider === 'llamacpp' && existing.hasKey) {
+      try {
+        const endpoint = new URL(url());
+        return !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash &&
+          ['/', '/v1', '/v1/'].includes(endpoint.pathname) && endpoint.origin + '/v1' === existing.baseUrl;
+      } catch { return false; }
+    }
     return Boolean(existing?.hasKey && existing.provider === kind() &&
       existing.baseUrl.replace(/\/$/, '') === url().replace(/\/$/, ''));
   }
@@ -70,9 +77,10 @@ export function createModelPicker({api, getConnections, getEditId, onDiscoveryFa
       : 'Совместимый HTTPS API: провайдер должен поддерживать GET /models и вызов инструментов.';
     $('provider-guide').textContent = hostHint;
     $('provider-key').required = !isLocal() && !compatibleSavedKey();
-    $('provider-key-row').hidden = isLocal();
+    $('provider-key-row').hidden = p === 'ollama';
+    $('provider-key-label').textContent = p === 'llamacpp' ? 'API-ключ (если требуется)' : 'API-ключ';
     const placeholder = compatibleSavedKey() ? 'Ключ сохранён' : '';
-    $('provider-key').placeholder = placeholder || 'Введите API-ключ';
+    $('provider-key').placeholder = placeholder || (p === 'llamacpp' ? 'Без ключа оставьте пустым' : 'Введите API-ключ');
   }
   async function discover({quiet = false} = {}) {
     const id = ++serial;
@@ -123,7 +131,12 @@ export function createModelPicker({api, getConnections, getEditId, onDiscoveryFa
     if (discoverModels) schedule();
 
   }
-  function onEndpointChange() {
+  function onEndpointChange({addressChanged = false} = {}) {
+    if (addressChanged && kind() === 'llamacpp') {
+      // A typed credential belongs only to the server the owner entered it for.
+      $('provider-key').value = '';
+      providerHint();
+    }
     cancel();
     $('provider-manual-model').value = '';
     currentModel = '';
