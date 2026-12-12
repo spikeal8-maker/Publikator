@@ -26,6 +26,8 @@ const UI_ICON = {
   journal: '<path d="M5 3h14v18H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   backups: '<path d="M4 7a8 8 0 1 1 1 11"/><path d="M4 3v5h5"/><path d="M12 8v5l3 2"/>',
   diagnostics: '<path d="M4 19h16M6 16V8M12 16V4M18 16v-5"/>',
+  assistant: '<path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/>',
   logout: '<path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9"/>'
 };
 
@@ -44,11 +46,44 @@ function uiCurrentMeta() {
   return UI_ROUTE_META[path] || UI_ROUTE_META['/overview'];
 }
 
+function setWorkspaceMenu(open) {
+  document.body.classList.toggle('ui-nav-open', open);
+  const control = document.querySelector('.ui-mobile-menu');
+  control?.setAttribute('aria-expanded', String(open));
+  if (open) document.querySelector('#quick-compose-nav')?.focus();
+}
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && document.body.classList.contains('ui-nav-open')) {
+    setWorkspaceMenu(false);
+    document.querySelector('.ui-mobile-menu')?.focus();
+  }
+});
+window.matchMedia('(max-width: 820px)').addEventListener('change', () => setWorkspaceMenu(false));
+
 function uiDecorateBrand() {
   const brand = document.querySelector('.brand');
   if (!brand || brand.dataset.uiV5 === '1') return;
   brand.dataset.uiV5 = '1';
   brand.innerHTML = `<span class="ui-brand-mark">${BRAND_SVG}</span><span class="ui-brand-copy"><strong>Publikator</strong><span>Контент-центр</span></span>`;
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'workspace-collapse';
+  toggle.setAttribute('aria-controls', 'workspace-nav');
+  toggle.innerHTML = uiSvg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>');
+  const setCompact = (compact) => {
+    document.documentElement.classList.toggle('workspace-compact', compact);
+    toggle.title = compact ? 'Развернуть меню' : 'Свернуть меню';
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-expanded', String(!compact));
+  };
+  setCompact(false);
+  try { setCompact(localStorage.getItem('publikator.nav.compact') === '1'); } catch {}
+  toggle.onclick = () => {
+    const next = !document.documentElement.classList.contains('workspace-compact');
+    setCompact(next);
+    try { localStorage.setItem('publikator.nav.compact', next ? '1' : '0'); } catch {}
+  };
+  brand.append(toggle);
 }
 
 function uiDecorateNav() {
@@ -57,7 +92,7 @@ function uiDecorateNav() {
     button.dataset.uiV5 = '1';
     const label = button.textContent.trim();
     const meta = button.dataset.route ? UI_ROUTE_META[button.dataset.route] : null;
-    const key = meta?.key || (button.id === 'logout' ? 'logout' : 'overview');
+    const key = meta?.key || ({ 'assistant-nav': 'assistant', 'account-nav': 'account', logout: 'logout' })[button.id] || 'overview';
     button.innerHTML = `<span class="nav-icon">${uiSvg(UI_ICON[key] || UI_ICON.overview)}</span><span class="nav-label">${label}</span>`;
     button.title = label;
   });
@@ -84,8 +119,17 @@ function uiEnsureHeader() {
     button.className = 'ui-mobile-menu';
     button.setAttribute('aria-label', 'Открыть меню');
     button.innerHTML = MENU_SVG;
-    button.addEventListener('click', () => document.body.classList.toggle('ui-nav-open'));
+    button.setAttribute('aria-controls', 'workspace-nav');
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => setWorkspaceMenu(!document.body.classList.contains('ui-nav-open')));
     header.insertBefore(button, copy);
+    const quick = document.createElement('button');
+    quick.type = 'button';
+    quick.className = 'workspace-add';
+    quick.setAttribute('aria-label', 'Открыть редактор публикации');
+    quick.textContent = '+';
+    quick.onclick = () => document.querySelector('#quick-compose-nav').click();
+    header.append(quick);
   }
 }
 
@@ -292,8 +336,8 @@ window.addEventListener('publikator:route', uiQueueEnhance);
 
 document.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('.nav[data-route]')) document.body.classList.remove('ui-nav-open');
-  if (document.body.classList.contains('ui-nav-open') && !target?.closest('aside') && !target?.closest('.ui-mobile-menu')) document.body.classList.remove('ui-nav-open');
+  if (target?.closest('#workspace-nav .nav, #quick-compose-nav')) setWorkspaceMenu(false);
+  if (document.body.classList.contains('ui-nav-open') && !target?.closest('aside') && !target?.closest('.ui-mobile-menu')) setWorkspaceMenu(false);
 }, true);
 
 const uiView = document.querySelector('#view');

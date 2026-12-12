@@ -32,6 +32,7 @@
   <link rel="stylesheet" href="/publications-v1.css">
   <link rel="stylesheet" href="/social-post-preview-v1.css">
   <link rel="stylesheet" href="/composer-layout-v1.css">
+  <link rel="stylesheet" href="/workspace.css">
 </head>
 <body>
   <div id="login" class="center-card auth-screen hidden">
@@ -67,7 +68,7 @@
   </div>
 
   <div id="app" class="hidden shell">
-    <aside>
+    <aside id="workspace-nav" aria-label="Разделы Публикатора">
       <div class="brand">Publikator</div>
       <button id="quick-compose-nav" type="button">+ Создать публикацию</button>
       <div class="nav-group-label">Работа</div>
@@ -75,9 +76,11 @@
       <a id="assistant-nav" class="nav" href="/assistant.html" style="text-decoration:none">ИИ-чат</a>
       <button id="calendar-nav" class="nav" data-route="/calendar">Календарь</button>
       <button class="nav" data-view="posts" data-route="/content">Публикации</button>
+      <div class="nav-group-label">Материалы</div>
       <button id="content-library-nav" class="nav" data-route="/library">Библиотека</button>
       <button id="templates-nav" class="nav" data-route="/templates">Шаблоны</button>
       <button class="nav" data-view="projects" data-route="/projects">Проекты</button>
+      <div class="nav-group-label">Публикация</div>
       <button id="socials-nav" class="nav" data-route="/socials">Соцсети</button>
       <button id="sources-nav" class="nav" data-route="/sources">Источники / Интеграции</button>
       <button class="nav" data-view="schedules" data-route="/schedule">Расписание</button>

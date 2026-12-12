@@ -399,6 +399,9 @@ jobs:
       - name: CX3-PREVIEW-RACE-001 inspector event lifecycle after delayed load
         run: node scripts/cx3-preview-open-race-e2e.mjs
 
+      - name: WORKSPACE-316 responsive operator routes and assistant
+        run: node scripts/workspace-layout-e2e.mjs
+
       - name: VISUAL-001 compact Overview and help in real Chrome
         run: node scripts/visual-001-overview-e2e.mjs
       - name: CX3-007 dashboard API semantics
