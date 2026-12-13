@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { db, id, nowIso } from './db.js';
 import { decryptJson, encryptJson } from './crypto.js';
 import { assertOwnerActor, boundedString, canonicalJson, digest, objectValue, OwnerAutomationError, safeOutput, type OwnerActor } from './owner-automation.js';
-import { getAiConnection, modelCompletion, probeAiConnection } from './owner-ai-providers.js';
+import { chatConnection, getAiConnection, modelCompletion, probeAiConnection } from './owner-ai-providers.js';
 import type { createOwnerTools } from './owner-tools.js';
 
 type Registry = ReturnType<typeof createOwnerTools>;
@@ -98,11 +98,14 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
   const threadId=boundedString(b.threadId,'threadId');threadFor(actor.ownerId,threadId);
   const requestKey=boundedString(b.idempotencyKey,'idempotencyKey');
   if(!/^[A-Za-z0-9._:-]+$/.test(requestKey)) throw new OwnerAutomationError('INVALID_REQUEST_KEY','Некорректный ключ запроса.');
+  const chatModel=b.chatModel===undefined?undefined:boundedString(b.chatModel,'модель чата',160);
+  if(chatModel&&(actor.kind!=='session'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/.test(chatModel)))
+    throw new OwnerAutomationError('INVALID_MODEL','Выберите доступную модель в чате.');
   const requestedWrites=b.allowWrites===true;
   const taskOptions=b.editorial===undefined?undefined:objectValue(b.editorial);
   if(taskOptions&&(!requestedWrites||getAiConnection(actor.ownerId,connectionId).access_mode!=='OWNER_TOOLS'))
     throw new OwnerAutomationError('READ_ONLY','Для автозадачи выберите модель с доступом к действиям и включите «Разрешить действия».',403);
-  const hash=digest(canonicalJson({threadId,connectionId,message,allowWrites:requestedWrites,...(taskOptions?{taskOptions}:{})}));
+  const hash=digest(canonicalJson({threadId,connectionId,message,...(chatModel?{chatModel}:{}),allowWrites:requestedWrites,...(taskOptions?{taskOptions}:{})}));
   const old=db.prepare('SELECT id,request_hash FROM owner_ai_runs WHERE owner_id=? AND request_key_hash=?').get(actor.ownerId,digest(requestKey)) as any;
   if(old){if(old.request_hash!==hash)throw new OwnerAutomationError('IDEMPOTENCY_CONFLICT','Этот запрос уже использован с другими параметрами.',409);return getAiRun(actor.ownerId,old.id);}
   if(db.prepare("SELECT id FROM owner_ai_runs WHERE thread_id=? AND status='RUNNING'").get(threadId)) throw new OwnerAutomationError('THREAD_BUSY','Предыдущий запрос ещё выполняется.',409);
@@ -118,10 +121,12 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
   const task = (async()=>{
     const outputs:any[]=[];let calls=0;
     try {
-      const c=getAiConnection(actor.ownerId,connectionId);
+      const c=await chatConnection(actor.ownerId,connectionId,chatModel);
+      assertOwnerActor(actor);
+      controller.signal.throwIfAborted();
       const allowWrites=requestedWrites && c.access_mode==='OWNER_TOOLS';
       if(taskOptions){
-        const result=await editorial(actor,{...taskOptions,message,connectionId,idempotencyKey:runId},registry.execute,controller.signal,
+        const result=await editorial(actor,{...taskOptions,message,connectionId,chatModel,idempotencyKey:runId},registry.execute,controller.signal,
           stage=>{db.prepare("UPDATE owner_ai_runs SET current_operation=?,updated_at=? WHERE id=? AND status='RUNNING'").run(stage,nowIso(),runId);});
         const data={text:result.text,actions:[{tool:'publikator_prepare_publication',result}]};
         appendMessage(threadId,{role:'assistant',content:result.text,generated:result.media});

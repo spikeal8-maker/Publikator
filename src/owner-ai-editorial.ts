@@ -5,7 +5,7 @@ import {Readable} from 'node:stream';
 import {db} from './db.js';
 import {assertOwnerActor,OwnerAutomationError,withOwnerReceipt,type OwnerActor,safeOutput,digest} from './owner-automation.js';
 import {mediaCatalog,type MediaChoice} from './owner-ai-catalog.js';
-import {getAiConnection,modelCompletion} from './owner-ai-providers.js';
+import {chatConnection,getAiConnection,modelCompletion} from './owner-ai-providers.js';
 import {searchInternet} from './owner-ai-web.js';
 import {searchEvidence} from './owner-ai-local-tools.js';
 import {runStudio} from './owner-ai-studio.js';
@@ -17,7 +17,7 @@ export const editorialSchema=z.object({
   image:preference,speech:preference,video:preference,confirmCosts:z.literal(true),
   idempotencyKey:z.string().min(1).max(128)
 }).strict();
-const sessionSchema=editorialSchema.extend({portrait:portraitSchema.optional()});
+const sessionSchema=editorialSchema.extend({chatModel:z.string().min(1).max(160).optional(),portrait:portraitSchema.optional()});
 export type Input=z.infer<typeof sessionSchema>;
 type Execute=(actor:OwnerActor,tool:string,input:unknown)=>Promise<any>;
 const fail=(text:string):never=>{throw new OwnerAutomationError('EDITORIAL',text,422);};
@@ -85,7 +85,7 @@ function json(reply:any){
 
 const defaults={catalog:mediaCatalog,complete:modelCompletion,search:searchInternet,studio:runStudio};
 export async function prepareEditorialContent(ownerId:string,input:Input,signal:AbortSignal,step:(title:string)=>void,services=defaults,resume=false,requested?:ReturnType<typeof mediaIntent>){
-    const c=getAiConnection(ownerId,input.connectionId);
+    const c=await chatConnection(ownerId,input.connectionId,input.chatModel);
     const message=input.message;
     const portrait=input.portrait;
     const intent=portrait?{image:false,speech:portrait.format==='short',video:false}:requested??mediaIntent(message);
@@ -175,6 +175,7 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
   const parsed=sessionSchema.safeParse(raw);
   if(!parsed.success)throw new OwnerAutomationError('INVALID_TASK','Проверьте текст, модель и разрешение на расходы.');
   const input=parsed.data;
+  if(input.chatModel&&actor.kind!=='session')return fail('Выбор модели доступен только в чате.');
   if(input.portrait&&actor.kind!=='session')return fail('Используйте личное фото только из чата владельца.');
   if(actor.kind==='key'&&!actor.actorId.startsWith('omk_ai_'))throw new OwnerAutomationError('COSTS_DENIED','Для этого ключа не разрешена генерация.',403);
   const c=getAiConnection(actor.ownerId,input.connectionId);
