@@ -4,6 +4,11 @@ export const defaults={image:'tongyi-mai/z-image',speech:'microsoft/mai-voice-2-
 export function preferredMedia(kind){
   try{return JSON.parse(localStorage.getItem(key+kind)||'null');}catch{return null;}
 }
+export function rememberMedia(kind,value){
+  if(value)localStorage.setItem(key+kind,JSON.stringify({connectionId:value.connectionId,model:value.model}));
+  else localStorage.removeItem(key+kind);
+  window.dispatchEvent(new Event('media-selection'));
+}
 export async function renderMedia(api){
   const root=document.getElementById('media-choices');
   root.textContent='Загружаем доступные модели…';
@@ -33,10 +38,7 @@ export async function renderMedia(api){
       };
       select.onchange=()=>{
         if(select.value==='missing')return;
-        if(select.value){
-          const {model,connectionId}=rows[Number(select.value)];
-          localStorage.setItem(key+kind,JSON.stringify({model,connectionId}));
-        }else localStorage.removeItem(key+kind);
+        rememberMedia(kind,select.value?rows[Number(select.value)]:null);
         explain();
       };
       explain();label.append(select,help);root.append(label);

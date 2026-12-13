@@ -1,3 +1,4 @@
+import {currentChat,addTextOptions,createFavorites} from './assistant-favorites.js';
 import {createPortrait,wantsPortrait} from './assistant-portrait.js';
 import {loadTasks} from './chatgpt-editorial.js';
 import {preferredMedia,renderMedia} from './assistant-media.js';
@@ -72,15 +73,19 @@ function renderConnections(){
     return [optionGroup];
   });
   picker.replaceChildren(...(enabled.length ? options() : [new Option('Подключите модель', '')]));
+  addTextOptions(picker,enabled,previous||defaultConnectionId);
   picker.value = [previous, defaultConnectionId, enabled[0]?.id]
-    .find((id) => enabled.some((connection) => connection.id === id)) || '';
+    .find((id) => [...picker.options].some(o=>o.value===id)) || '';
   const defaultsPicker = $('default-connection');
   defaultsPicker.replaceChildren(new Option('Первая доступная модель', ''), ...options());
-  defaultsPicker.value = enabled.some((connection) => connection.id === defaultConnectionId) ? defaultConnectionId : '';
+  addTextOptions(defaultsPicker,enabled,defaultConnectionId);
+  defaultsPicker.value = [...defaultsPicker.options].some(o=>o.value===defaultConnectionId)?defaultConnectionId:'';
   defaultsPicker.disabled = !enabled.length;
   renderConnectionCards();
   renderModelAccessConnections();
   updateChatAccess();
+  favorites.paintQuick();
+  favorites.checkLocal();
 }
 
 function connectionGroup(connection) {
@@ -117,7 +122,7 @@ function renderConnectionCards() {
   fill('cloud-connections', cloud, 'Облачных подключений пока нет.');
 }
 function updateChatAccess() {
-  const connection = connections.find((item) => item.id === $('connection-select').value);
+  const connection = connections.find((item) => item.id === currentChat().connectionId);
   const readOnly = connection?.accessMode === 'READ_ONLY';
   $('allow-writes').disabled = readOnly;
   if (readOnly) $('allow-writes').checked = false;
@@ -146,7 +151,17 @@ function renderModelAccessConnections() {
   syncAccessForm();
 }
 
-$('connection-select').addEventListener('change', updateChatAccess);
+function selectText(value){
+  const picker=$('connection-select');
+  picker.value=value||connections.find(c=>c.enabled)?.id||'';
+  defaultConnectionId=value?picker.value:'';
+  $('default-connection').value=defaultConnectionId;
+  try{localStorage.setItem(defaultConnectionKey,defaultConnectionId);}
+  catch{toast('Браузер запретил сохранение выбора.',true);}
+  updateChatAccess();
+  favorites.checkLocal();
+}
+$('connection-select').addEventListener('change',e=>selectText(e.target.value));
 $('model-access-connection').addEventListener('change', syncAccessForm);
 $('model-access-mode').addEventListener('change', () => {
   const elevation = currentAccessConnection()?.accessMode === 'READ_ONLY' && $('model-access-mode').value === 'OWNER_TOOLS';
@@ -198,7 +213,7 @@ function localConnections(provider) {
 
 function showDefaultLocalConnection() {
   const local = connections.filter(c => connectionGroup(c) === 'local');
-  const connection = local.find(c => c.id === $('connection-select').value) || local[0];
+  const connection = local.find(c => c.id === currentChat().connectionId) || local[0];
   openConnectionEditor(connection?.provider || 'ollama',connection?.id);
 }
 
@@ -334,10 +349,7 @@ for (const [index, tab] of settingsTabs.entries()) {
 $('settings').querySelectorAll('[data-settings-tab]').forEach((button) =>
   button.addEventListener('click', () => activateSettings(button.dataset.settingsTab, { focus: true })));
 $('default-connection').addEventListener('change', (event) => {
-  defaultConnectionId = event.target.value;
-  try { localStorage.setItem(defaultConnectionKey, defaultConnectionId); } catch {}
-  if (!busy) $('connection-select').value = defaultConnectionId || $('connection-select').querySelector('option')?.value || '';
-  updateChatAccess();
+  selectText(event.target.value);
 });
 function renderChatGPTMcp(){
   const url=statusInfo?.chatgptMcpUrl||'';
@@ -538,8 +550,7 @@ async function saveConnection(event) {
     if (!isCurrent()) return;
     addingLocalServer = false;
     openConnectionEditor(provider,saved.id,{discoverModels:false,models:modelPicker.models()});
-    $('connection-select').value=saved.id;
-    updateChatAccess();
+    selectText(saved.id);
     modelPicker.message('Сохранено. '+saved.verification.message,saved.verification.toolCalling ? 'ok' : 'info');
   } catch (error) {
     if (!isCurrent()) return;
@@ -585,8 +596,8 @@ async function sendTask(message,portrait){
   const auto=!!portrait||editorialRequest(message);
   if(!auto&&!attachments.length && studio.route(message))return;
   if(auto&&($('allow-writes').disabled||!$('allow-writes').checked))throw new Error('Для автозадачи нужна модель с правом действий. Проверьте раздел «Доступы» и «Разрешить действия».');
-  const connectionId=$('connection-select').value;if(!connectionId){if(!portrait)await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread();if(attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(auto?{editorial:{confirmCosts:true,...(portrait?{portrait}:{}),image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;attachments=[];renderAttachments();await refreshThreads();void pollRun(runId,++pollEpoch);}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
-async function pollRun(id,epoch){try{while(epoch===pollEpoch){const [run,thread]=await Promise.all([api('/api/assistant/runs/'+encodeURIComponent(id)),api('/api/assistant/threads/'+encodeURIComponent(threadId))]);if(epoch!==pollEpoch)return;renderMessages(thread.messages);$('thread-title').textContent=thread.thread.title;$('run-state').textContent=run.status==='RUNNING'?(toolLabels[run.currentOperation]||run.currentOperation||'Подготовка запроса…'):run.status==='COMPLETED'?'Готово':run.result?.text||({'FAILED':'Запрос завершился ошибкой','CANCELLED':'Запрос остановлен','INTERRUPTED':'Запрос прерван перезапуском сервера'}[run.status]||run.status);if(run.status!=='RUNNING'){setBusy(false);runId=null;await refreshThreads();return;}await new Promise(r=>setTimeout(r,1500));}}catch(error){if(epoch===pollEpoch){setBusy(false);toast(error.message,true);$('run-state').textContent='Связь с сервером прервалась. Обновите диалог для проверки результата.';}}}
+  const {connectionId,model:chatModel}=currentChat();if(!connectionId){if(!portrait)await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread();if(attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(chatModel?{chatModel}:{}),...(auto?{editorial:{confirmCosts:true,...(portrait?{portrait}:{}),image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;attachments=[];renderAttachments();await refreshThreads();void pollRun(runId,++pollEpoch);}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
+async function pollRun(id,epoch){try{while(epoch===pollEpoch){const [run,thread]=await Promise.all([api('/api/assistant/runs/'+encodeURIComponent(id)),api('/api/assistant/threads/'+encodeURIComponent(threadId))]);if(epoch!==pollEpoch)return;renderMessages(thread.messages);$('thread-title').textContent=thread.thread.title;$('run-state').textContent=run.status==='RUNNING'?(toolLabels[run.currentOperation]||run.currentOperation||'Подготовка запроса…'):run.status==='COMPLETED'?'Готово':run.result?.text||({'FAILED':'Запрос завершился ошибкой','CANCELLED':'Запрос остановлен','INTERRUPTED':'Запрос прерван перезапуском сервера'}[run.status]||run.status);if(run.status!=='RUNNING'){if(run.result?.code==='LOCAL_OFFLINE')favorites.checkLocal();setBusy(false);runId=null;await refreshThreads();return;}await new Promise(r=>setTimeout(r,1500));}}catch(error){if(epoch===pollEpoch){setBusy(false);toast(error.message,true);$('run-state').textContent='Связь с сервером прервалась. Обновите диалог для проверки результата.';}}}
 $('new-thread').addEventListener('click',guarded(newThread));$('settings-open').addEventListener('click',guarded(()=>openSettings()));$('settings-close').addEventListener('click',()=>$('settings').close());$('settings').addEventListener('close',()=>{clearNewMcpKey();closeConnectionEditor();modelPanel=null;});$('composer').addEventListener('submit',guarded(sendMessage));$('message-input').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('composer').requestSubmit();}});$('file-input').addEventListener('change',guarded(uploadFiles));$('stop-run').addEventListener('click',guarded(async()=>{if(runId){await api('/api/assistant/runs/'+encodeURIComponent(runId)+'/stop',{method:'POST',body:'{}'});$('run-state').textContent='Остановка новых действий…';}}));
 $('connection-form').addEventListener('submit',guarded(saveConnection));
 $('provider-url').addEventListener('input',()=>modelPicker.onEndpointChange({addressChanged:true}));
@@ -606,7 +617,7 @@ $('key-form').addEventListener('submit',guarded(async event=>{event.preventDefau
 async function boot(){const auth=await api('/api/auth/state');if(!auth.authenticated||auth.mode!=='login'){$('login-notice').hidden=false;$('connection-state').textContent='Требуется вход';return;}statusInfo=await api('/api/assistant/status');$('shell').hidden=false;$('console-open').hidden=false;$('connection-state').textContent=`MCP · ${statusInfo.operationCount} операций`;await Promise.all([refreshConnections(),refreshThreads()]);if(threads.length)await loadThread(threads[0].id);if(!connections.length)$('run-state').textContent='Откройте «Настройки», чтобы подключить модель.';}
 const studio=createStudio({
   api,settings:()=>openSettings('cloud'),
-  connections:()=>connections,selected:()=>$('connection-select').value,
+  connections:()=>connections,selected:()=>currentChat().connectionId,
   message:()=>$('message-input').value,
   attach:async(file)=>{
     const form=new FormData();form.append('file',file,file.name);
@@ -619,6 +630,7 @@ const studio=createStudio({
     input.value=value;return true;
   }
 });
+const favorites=createFavorites({api,connections:()=>connections,redraw:renderConnections,selectText});
 const portraitPanel=createPortrait({api,toast,submit:sendTask,hasAttachments:()=>!!attachments.length});
 setupAssistantConsole({ api });
 void boot().catch(error=>toast(error.message,true));
