@@ -3,9 +3,9 @@ import {renderAssistantMarkdown} from './assistant-markdown.js';
 import {setupAssistantConsole} from './assistant-console.js';
 const $=id=>document.getElementById(id);
 let connections=[],threads=[],threadId=null,runId=null,pollEpoch=0,attachments=[],editId=null,statusInfo=null,busy=false;
-const defaults={openai:'https://api.openai.com/v1',deepseek:'https://api.deepseek.com',ollama:'',llamacpp:'',compatible:''};
+const defaults={polza:'https://polza.ai/api/v1',openai:'https://api.openai.com/v1',deepseek:'https://api.deepseek.com',ollama:'',llamacpp:'',compatible:''};
 const providerGroups = { local: { ollama: 'Ollama', llamacpp: 'llama.cpp' }, cloud: {
-  openai: 'OpenAI', deepseek: 'DeepSeek', compatible: 'Совместимый API',
+  polza: 'Polza AI', openai: 'OpenAI', deepseek: 'DeepSeek', compatible: 'Совместимый API',
 } };
 const connectionChecks = new Map();
 const defaultConnectionKey = 'publikator.assistant.defaultConnection';
@@ -147,7 +147,11 @@ $('model-access-form').addEventListener('submit', guarded(async (event) => {
   }
 }));
 
-async function refreshConnections(){connections=(await api('/api/assistant/connections')).connections;renderConnections();}
+async function refreshConnections(){
+  connections=(await api('/api/assistant/connections')).connections.map(c=>
+    c.provider==='compatible' && c.baseUrl===defaults.polza ? {...c,provider:'polza'} : c);
+  renderConnections();
+}
 function connectionTitle(connection) {
   if (connectionGroup(connection) !== 'local') return connection.name;
   const provider = providerGroups.local[connection.provider];
@@ -214,7 +218,7 @@ function openConnectionEditor(provider, id = null, options = {}) {
   $('provider-url-row').hidden = !local && provider !== 'compatible';
   $('provider-url').placeholder = local ? (provider === 'ollama' ? '192.168.1.50:11434' : 'http://192.168.1.50:8080') : 'https://example.com/v1';
   $('provider-key').value = '';
-  $('provider-help').open = false;
+  $('provider-help').open = provider==='polza';
   $('model-editor-title').textContent = local ? label : (connection ? 'Настроить ' + connection.name : 'Подключить ' + label);
   $('settings-panel-' + group).append($('model-editor'));
   $('model-editor').classList.toggle('local-model-editor',local);

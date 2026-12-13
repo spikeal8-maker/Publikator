@@ -121,6 +121,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: AI-POLZA cloud endpoint and encrypted compatible connection
+        run: node scripts/ai-cloud-routing-e2e.mjs
+
       - name: Inline local model settings, discovery and verified assistant browser
         env:
           OWNER_UI_EVIDENCE_DIR: test-results/owner-assistant
