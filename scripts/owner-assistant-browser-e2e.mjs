@@ -136,6 +136,11 @@ try{
   assert.equal(await page.locator('#local-server option').count(),2);
   await tabs.getByRole('tab', { name: 'Облачные модели', exact: true }).click();
   assert.equal(await page.locator('#connection-form').isVisible(),false);
+  await page.getByRole('button',{name:'Добавить Polza AI',exact:true}).click();
+  assert.equal(await page.locator('#provider-kind').inputValue(),'polza');
+  assert.equal(await page.locator('#provider-url').inputValue(),'https://polza.ai/api/v1');
+  assert.equal(await page.locator('#provider-url').isVisible(),false);
+  assert.match(await page.locator('#provider-guide').textContent(),/polza\.ai/);
   await page.getByRole('button',{name:'Добавить OpenAI',exact:true}).click();
   assert.equal(await page.locator('#provider-kind').inputValue(),'openai');
   assert.equal(await page.locator('#provider-url').isVisible(),false);

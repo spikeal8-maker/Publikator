@@ -29,6 +29,30 @@ function localModelAddress(address: string): boolean {
     || value === '::1' || /^f[cd]/.test(value);
 }
 
+export const POLZA_URL = 'https://polza.ai/api/v1';
+
+// The preset reuses the existing encrypted compatible row and restore format.
+function providerInput(value: unknown) {
+  const b = objectValue(value);
+  if (b.provider !== 'polza') return b;
+  if (b.baseUrl && b.baseUrl !== POLZA_URL) throw new OwnerAutomationError('INVALID_ENDPOINT','Для Polza AI используется фиксированный адрес.');
+  return {...b, provider:'compatible',baseUrl:POLZA_URL};
+}
+
+// A dedicated TLS pass-through can be pinned by the operator. Do not waive
+// DNS checks for arbitrary compatible endpoints or endpoints supplied by tools.
+export function cloudRoute(base: string, gateway = process.env.PUBLIKATOR_AI_GATEWAY): string | null {
+  if (!gateway || net.isIP(gateway)!==4 || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(gateway)) return null;
+  return [POLZA_URL, 'https://polza.ai/api/v2', DEFAULT_URLS.openai, DEFAULT_URLS.deepseek, 'https://api.deepseek.com/v1'].includes(base) ? gateway : null;
+}
+
+export function polzaChatModel(m:any): boolean {
+  return m?.type==='chat' && Array.isArray(m?.architecture?.input_modalities)
+    && m.architecture.input_modalities.includes('text') && Array.isArray(m.architecture.output_modalities)
+    && m.architecture.output_modalities.includes('text') && Array.isArray(m.endpoints)
+    && m.endpoints.includes('/api/v1/chat/completions');
+}
+
 function normalizedEndpoint(provider: AiProvider, input: unknown): string {
   const value = typeof input === 'string' && input.trim() ? input.trim() : DEFAULT_URLS[provider];
   if (!value) throw new OwnerAutomationError('INVALID_ENDPOINT', 'Укажите адрес API.');
@@ -59,7 +83,7 @@ export function getAiConnection(ownerId: string, connectionId: string): AiConnec
   return c;
 }
 function prepareAiConnection(ownerId: string, value: unknown) {
-  const b = objectValue(value);
+  const b = providerInput(value);
   if (!AI_PROVIDERS.includes(b.provider)) throw new OwnerAutomationError('INVALID_PROVIDER', 'Выберите провайдера модели.');
   const name = boundedString(b.name, 'name', 120), model = boundedString(b.model, 'model', 160);
   const baseUrl = normalizedEndpoint(b.provider, b.baseUrl);
@@ -149,7 +173,9 @@ export async function aiRequest(connection: AiConnection, suffix: string, body?:
   const url = new URL(connection.base_url + suffix);
   const local = localProvider(connection.provider);
   const host = url.hostname.replace(/^\[|\]$/g,'');
-  const addresses = await (net.isIP(host)
+  const gateway = !local && url.origin === new URL(connection.base_url).origin && !url.username && !url.password
+    ? cloudRoute(connection.base_url) : null;
+  const addresses = gateway ? [{address:gateway,family:4}] : await (net.isIP(host)
     ? Promise.resolve([{ address:host, family:net.isIP(host) }])
     : dns.lookup(host,{all:true}).catch(() => {
         const hint = local
@@ -157,7 +183,7 @@ export async function aiRequest(connection: AiConnection, suffix: string, body?:
           : 'Publikator не находит адрес облачного провайдера.';
         throw new OwnerAutomationError('MODEL_HOST_NOT_FOUND',hint,502);
       }));
-  if (!addresses.length || addresses.some(a => addressForbidden(a.address, local))) throw new OwnerAutomationError('ENDPOINT_BLOCKED', 'Адрес провайдера недопустим. Метаданные облака и непредусмотренные внутренние адреса запрещены.');
+  if (!addresses.length || (!gateway && addresses.some(a => addressForbidden(a.address, local)))) throw new OwnerAutomationError('ENDPOINT_BLOCKED', 'Адрес провайдера недопустим. Метаданные облака и непредусмотренные внутренние адреса запрещены.');
   if (connection.provider === 'llamacpp' && addresses.some(({address}) => !localModelAddress(address))) {
     throw new OwnerAutomationError('ENDPOINT_BLOCKED', 'Для llama.cpp укажите адрес в локальной сети или Tailscale.');
   }
@@ -176,7 +202,8 @@ export async function aiRequest(connection: AiConnection, suffix: string, body?:
     const chunks: Buffer[] = []; let bytes = 0;
     for await (const chunk of response.body) {
       const b = Buffer.from(chunk); bytes += b.length;
-      if (bytes > 2*1024*1024) { response.body.destroy(); throw new OwnerAutomationError('MODEL_RESPONSE_TOO_LARGE','Ответ модели слишком большой.',502); }
+      const catalog = connection.base_url===POLZA_URL && suffix==='/models';
+      if (bytes > (catalog?12:2)*1024*1024) { response.body.destroy(); throw new OwnerAutomationError('MODEL_RESPONSE_TOO_LARGE','Ответ модели слишком большой.',502); }
       chunks.push(b);
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
@@ -196,10 +223,12 @@ async function queryAvailableModels(connection: AiConnection): Promise<Discovere
   const rows = connection.provider === 'ollama' ? result.models : result.data;
   if (!Array.isArray(rows)) throw new OwnerAutomationError('MODEL_INVALID_RESPONSE','Провайдер не вернул список моделей.',502);
   const items: DiscoveredModel[] = []; const seen = new Set<string>();
-  for (const row of rows.slice(0,300)) {
+  const polza = connection.base_url === POLZA_URL;
+  for (const row of rows.slice(0,polza?1200:300)) {
+    if (polza && !polzaChatModel(row)) continue;
     if (!row || typeof row !== 'object') continue;
     const id = String(row.id || row.name || row.model || '');
-    if (!id || id.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(id) || seen.has(id)) continue;
+    if (!id || id.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$/.test(id) || seen.has(id)) continue;
     seen.add(id);
     const label = typeof row.name === 'string' && row.name.length <= 160
       && connection.provider !== 'ollama' ? row.name : id;
@@ -211,7 +240,7 @@ async function queryAvailableModels(connection: AiConnection): Promise<Discovere
       ...(Array.isArray(row.input_modalities) ? {inputModalities:row.input_modalities.filter((v:unknown)=>typeof v==='string').slice(0,8)} : {}),
       cloud: connection.provider === 'ollama' && /-cloud(?::|$)/i.test(id)
     });
-    if (items.length >= 200) break;
+    if (items.length >= (polza?1200:200)) break;
   }
   return items;
 }
@@ -260,7 +289,7 @@ export async function modelCompletion(connection: AiConnection, messages: any[],
 
 /** Discover models before saving; credentials are used only for this owner-requested lookup. */
 export async function discoverAiModels(ownerId:string,value:unknown):Promise<any>{
-  const b=objectValue(value);
+  const b=providerInput(value);
   if(!AI_PROVIDERS.includes(b.provider))throw new OwnerAutomationError('INVALID_PROVIDER','Выберите провайдера.');
   const baseUrl=normalizedEndpoint(b.provider,b.baseUrl);
   let apiKey=typeof b.apiKey==='string'?b.apiKey.trim():'';
