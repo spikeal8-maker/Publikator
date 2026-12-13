@@ -84,13 +84,20 @@ function taskKey(who:Identity,input:z.infer<typeof lookupSchema>){
 function receipt(who:Identity,key:string){
   return db.prepare('SELECT canonical_payload_hash AS hash,post_id AS postId,phase FROM agent_operation_receipts WHERE agent_id=? AND operation_name=? AND idempotency_key_hash=?').get(who.agentId,operation,key) as {hash:string,postId:string|null,phase:string}|undefined;
 }
+const recoveryStages=new Set(['Подготовка','Подбираю инструменты','Составляю поисковый запрос','Ищу источники',
+  'Готовлю текст и сценарий','Готовлю ролик','Рисую обложку','Озвучиваю текст','Ожидаю видео','Получаю видео',
+  'Сохраняю результат','Проверяю результат','Собираю MP4','Проверяю MP4','Сохранение черновика','Проверка прав и версии']);
 export function readTask(who:Identity,input:z.infer<typeof lookupSchema>){
   assertEffectiveAgentGrant({...who,requiredScope:'posts:read',projectId:input.projectId});
   const key=taskKey(who,input),row=receipt(who,key);
   if(!row)throw new AgentRegistryError('NOT_FOUND','Задача не найдена в этом проекте.',404);
   if(row.postId)assertEffectiveAgentGrant({...who,requiredScope:'posts:read',projectId:input.projectId,postId:row.postId});
   const phase=row.phase==='CLAIMED'&&!active.has(key)?'RECOVERY_NEEDED':row.phase;
-  return {phase,postId:row.postId,proposedAtUtc:row.postId?proposalTime(row.postId):null,stage:active.get(key)?.stage,
+  const stopped=phase==='RECOVERY_NEEDED'?db.prepare(`SELECT safe_summary AS summary FROM agent_activity_events
+    WHERE agent_id=? AND request_id=? AND operation_id=? AND stage='RECOVERY_NEEDED' ORDER BY sequence DESC LIMIT 1`)
+    .get(who.agentId,'req_'+key,operation) as {summary:string}|undefined:undefined;
+  const last=stopped?.summary.replace(/^Остановка на этапе «(.+)»\.$/,'$1');
+  return {phase,postId:row.postId,proposedAtUtc:row.postId?proposalTime(row.postId):null,stage:active.get(key)?.stage??(last&&recoveryStages.has(last)?last:undefined),
     message:phase==='CLAIMED'?'Проверьте эту же задачу через 10 секунд. Не запускайте новую.':
       phase==='COMPLETED'?'Черновик готов. Прочитайте его через publikator_get_publication.':
       'Задача не завершена. Проверьте журнал и оплаченные заказы перед повтором.'};
@@ -128,6 +135,13 @@ export function queueTask(who:Identity,input:Input,generate=prepareEditorialCont
     const updated=db.prepare("UPDATE agent_operation_receipts SET phase=?,post_id=?,result_json=?,updated_at=? WHERE agent_id=? AND operation_name=? AND idempotency_key_hash=? AND phase='CLAIMED'")
       .run(phase,postId,result,stamp,who.agentId,operation,key);
     if(!updated.changes)throw Error('receipt');
+    if(phase==='RECOVERY_NEEDED'){
+      const label=job.stage.split(' · ')[0]!;
+      const safe=recoveryStages.has(label)?label:'Подготовка';
+      db.prepare(`INSERT INTO agent_activity_events
+        (event_id,agent_id,actor_type,origin,request_id,operation_id,post_id,grant_version,stage,outcome,safe_summary,occurred_at)
+        VALUES (?,?,'AGENT','MCP',?,?,?,?,'RECOVERY_NEEDED','FAILED',?,?)`).run(id('evt'),who.agentId,'req_'+key,operation,postId,who.grantVersion,'Остановка на этапе «'+safe+'».',stamp);
+    }
     if(phase==='COMPLETED')db.prepare(`INSERT INTO agent_activity_events
       (event_id,agent_id,actor_type,origin,request_id,operation_id,post_id,grant_version,stage,outcome,safe_summary,occurred_at)
       VALUES (?,?,'AGENT','MCP',?,?,?,?,'COMPLETED','SUCCEEDED',?,?)`).run(id('evt'),who.agentId,'req_'+key,operation,postId,who.grantVersion,'Подготовлен черновик с помощью ИИ. Отправка выключена.',stamp);
@@ -152,8 +166,8 @@ export function queueTask(who:Identity,input:Input,generate=prepareEditorialCont
       const data=await generate('owner',{connectionId:policy.connectionId,message:input.message,idempotencyKey:key,confirmCosts:true},signal,step,undefined,false,{
         image:input.media.startsWith('image'),speech:input.media.includes('speech'),video:input.media.startsWith('video')
       });
-      step('Сохранение черновика');
       if(!data.complete)throw Error('missing media');
+      step('Сохранение черновика');
       const draft=db.transaction(()=>{
         const saved=createScopedAgentDraft(()=>who,{projectId:input.projectId,targetAccountIds:input.targetAccountIds,
           internalTitle:data.title.slice(0,160),bodyPlain:data.body,contentFormat:'TEXT_ONLY',publicationKind:'FEED',mediaAssetIds:[]},'ai:'+key,'MCP');
