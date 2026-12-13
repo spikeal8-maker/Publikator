@@ -16,7 +16,7 @@ try{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   for (const code of [202,301,302,307,403,502]){
     const outcome=await searchInternet('проверка',async url=>{
-      if(url.hostname!=='html.duckduckgo.com')return [{title:'OK',content:'Ответ',url:url.href}];
+      if(url.hostname!=='html.duckduckgo.com')return [{title:'OK',content:'Проверка ответа',url:url.href}];
       const r=await request('http://127.0.0.1:'+server.address().port+'/'+code);
       assert.equal(r.statusCode,code);
       const closed=new Promise(resolve=>r.body.once('close',resolve));
