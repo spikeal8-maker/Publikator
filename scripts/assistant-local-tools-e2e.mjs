@@ -32,7 +32,7 @@ try{
   const r=await runLocal('owner',a,undefined,async q=>searchInternet(q,async url=>{
     if(url.hostname!=='www.bing.com')throw Error('offline');
     assert.equal(url.searchParams.get('q'),a.prompt);
-    return [{url:'https://example.org/',title:'<b>Сайт</b>',content:'Факт'},{url:'https://example.org/#a'},{url:'https://127.0.0.1/'}];
+    return [{url:'https://example.org/',title:'<b>Сайт</b>',content:'Факт про белые ночи'},{url:'https://example.org/#a'},{url:'https://127.0.0.1/'}];
   }));
   assert.equal(r.sources.length,1);assert.equal(r.sources[0].title,'Сайт');assert.ok(r.partial);
   await assert.rejects(runLocal('owner',{...a,confirm:false}));

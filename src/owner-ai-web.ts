@@ -3,11 +3,24 @@ import dns from 'node:dns/promises';
 import {Agent,request} from 'undici';
 
 
+// Leave the original query intact for web engines. For the encyclopedia
+// remove question words, so an article about the subject can rank first.
+const questionWords=new Set('а и на за в по у о об для с от до из как почему когда где что такое это какие какой кто причины причина the of a an what is how why'.split(' '));
+function words(value:string):string[]{
+  return value.toLowerCase().replace(/ё/g,'е').replace(/\u0301/g,'').match(/[\p{L}\p{N}]+/gu)??[];
+}
+function topic(q:string){
+  const terms=words(q);
+  const keys=terms.filter(t=>!questionWords.has(t));
+  return keys.length?keys:terms;
+}
+
 export function searchUrls(q:string){
   return [
     new URL('https://www.bing.com/search?'+new URLSearchParams({q,format:'rss',setlang:'ru',count:'8'})),
     new URL('https://html.duckduckgo.com/html/?'+new URLSearchParams({q,kl:'ru-ru'})),
-    new URL('https://ru.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',list:'search',srsearch:q,srlimit:'4',format:'json'}))
+    new URL('https://ru.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',generator:'search',gsrsearch:topic(q).join(' ')||q,
+      gsrlimit:'4',prop:'extracts',exintro:'1',explaintext:'1',exchars:'1000',exlimit:'4',format:'json',formatversion:'2'}))
   ];
 }
 
@@ -21,10 +34,12 @@ function clean(s:string){
 type Hit={title:string;url:string;content:string};
 export function parseSearch(host:string,body:string):Hit[]{
   if(host==='ru.wikipedia.org'){
-    const rows=JSON.parse(body)?.query?.search;
+    const data=JSON.parse(body);
+    if(data?.batchcomplete===true&&!data.query)return [];
+    const rows=data?.query?.pages??data?.query?.search;
     if(!Array.isArray(rows))throw Error('wiki');
     return rows.filter(r=>Number.isSafeInteger(r?.pageid)&&r.pageid>0).slice(0,4)
-      .map(row=>({title:String(row.title||''),url:'https://ru.wikipedia.org/?curid='+row.pageid,content:clean(String(row.snippet||''))}));
+      .map(row=>({title:String(row.title||''),url:'https://ru.wikipedia.org/?curid='+row.pageid,content:clean(String(row.extract||row.snippet||''))}));
   }
   if(host==='www.bing.com'){
     if(!/<rss[\s>]/i.test(body))throw Error('rss');
@@ -89,6 +104,25 @@ async function retrieve(url:URL,article=false){
   }finally{await dispatcher.destroy();}
 }
 
+function rankSources(query:string,hits:Hit[]){
+  const keys=topic(query);
+  const terms=[...new Set(keys)].slice(0,32);
+  if(!terms.length)return [];
+  // A small allowance for Russian case endings, never for short abbreviations.
+  const stem=(term:string)=>term.length>=6&&/^[а-я]+$/.test(term)?term.slice(0,-2):term;
+  const phrase=keys.join(' ');
+  return hits.flatMap(hit=>{
+    const title=words(String(hit.title||'').slice(0,300)),content=words(String(hit.content||'').slice(0,760));
+    const tokens=new Set([...title,...content]);
+    const stems=new Set([...tokens].map(stem));
+    const matches=terms.filter(term=>tokens.has(term)||stems.has(stem(term))).length;
+    if(matches<Math.max(Math.min(terms.length,2),Math.ceil(terms.length/2)))return [];
+    const exact=title.join(' ')===phrase;
+    const score=(exact?1000:0)+matches*4+terms.filter(term=>title.includes(term)).length*2;
+    return [{hit,score}];
+  }).sort((a,b)=>b.score-a.score).map(row=>row.hit);
+}
+
 export async function searchInternet(query:string,read=retrieve){
   if(/^https?:\/\//i.test(query)){
     let link=site(query);
@@ -104,7 +138,7 @@ export async function searchInternet(query:string,read=retrieve){
     if(page.status==='rejected'){if(rank===0)unresponsive_engines.push(i);continue;}
     const hit=page.value[rank];if(hit)results.push(hit);
   }
-  return {results,unresponsive_engines};
+  return {results:rankSources(query,results),unresponsive_engines,received:results.length};
 }
 
 class Moved extends Error{constructor(public url:URL){super('moved');}}

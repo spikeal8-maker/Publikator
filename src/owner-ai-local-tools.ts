@@ -62,6 +62,7 @@ export function searchEvidence(data:any){
     if(sources.length>=6)break;
   }
   if(!sources.length)return problem(data.results.length?'Поиск не вернул подходящих публичных страниц.':
+    data.received?'Нет совпадений по теме. Уточните запрос или вставьте ссылку на статью.':
     data.unresponsive_engines?.length?'Поисковые системы не ответили.':'По запросу ничего не найдено.',422);
   return {type:'search',text:text.join('\n\n').slice(0,19500),sources,partial:Boolean(data.unresponsive_engines?.length)};
 }
