@@ -12,7 +12,7 @@ import { authenticateOwnerKey, createOwnerAutomationKey, listOwnerAutomationKeys
 import { ownerMutationOriginMatches } from './security.js';
 import { listAiConnections, saveAiConnection, saveVerifiedAiConnection, getAiConnection, listAiModels, discoverAiModels, updateAiConnectionAccess } from '../owner-ai-providers.js';
 import { createAiThread, listAiThreads, getAiThread, startAiRun, getAiRun, stopAiRun, testAiConnection, recoverInterruptedAiRuns, stopAllAiRuns } from '../owner-ai-chat.js';
-import { stageOwnerUpload, cleanupOwnerUploads } from '../owner-ai-uploads.js';
+import { generatedFile, stageOwnerUpload, cleanupOwnerUploads } from '../owner-ai-uploads.js';
 import type { createOwnerTools } from '../owner-tools.js';
 
 type Registry=ReturnType<typeof createOwnerTools>;
@@ -33,6 +33,14 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
   app.addHook('onClose',async()=>{await stopAllAiRuns();});
   app.get('/api/assistant/status',async(req,reply)=>{try{owner(req);return {enabled:true,role:'OWNER_ADMIN',mcpPath:'/mcp',mcpUrl:(config.publicBaseUrl||'http://127.0.0.1:8080')+'/mcp',authentication:'owner-issued bearer key',oauthAvailable:Boolean(chatgpt),chatgptMcpUrl:chatgpt?.url??null,chatgptAgentId:chatgpt?.agentId??null,tools:registry.tools.map(t=>({name:t.name,description:t.description,readOnly:t.readOnly})),operationCount:registry.operations.size,cloudClientConnectionVerified:false};}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/connections',async(req,reply)=>{try{const a=owner(req);return {connections:listAiConnections(a.ownerId)};}catch(e){return fail(reply,e);}});
+  app.get<{Params:{id:string}}>('/api/assistant/generated/:id',async(req,reply)=>{
+    try{
+      const data=generatedFile(owner(req),req.params.id);
+      if(!data)return reply.code(404).send({error:{message:'Срок хранения файла истёк.'}});
+      return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff')
+        .header('Cross-Origin-Resource-Policy','same-origin').type(data.mime).send(data.stream);
+    }catch(e){return fail(reply,e);}
+  });
   app.get('/api/assistant/media-models',async(req,reply)=>{
     try{const a=owner(req);reply.header('cache-control','private, no-store');return await mediaCatalog(a.ownerId);}catch(e){return fail(reply,e);}
   });
@@ -120,6 +128,7 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
       const handler=createMcpHandler(()=>{
         const server=new McpServer({name:'publikator-owner',version:'0.1.0'});
         for(const tool of registry.tools){
+          if(tool.name==='publikator_prepare_publication'&&!actor.actorId.startsWith('omk_ai_'))continue;
           server.registerTool(tool.name,{description:tool.description,inputSchema:tool.schema as any,annotations:{readOnlyHint:tool.readOnly,destructiveHint:!tool.readOnly,idempotentHint:tool.readOnly,openWorldHint:!tool.readOnly}},async(args:any)=>{
             try{const result=await registry.execute(actor,tool.name,args);const output=typeof result==='object'&&result!==null&&!Array.isArray(result)?result:{result};return {content:[{type:'text' as const,text:JSON.stringify(output)}],structuredContent:output,isError:Boolean(output.isError||output.status>=400)};}
             catch(e){const error={code:e instanceof OwnerAutomationError?e.code:'TOOL_FAILED',message:e instanceof OwnerAutomationError?e.message:'Операция не выполнена. Проверьте параметры и журнал.'};return {content:[{type:'text' as const,text:JSON.stringify({error})}],structuredContent:{error},isError:true};}

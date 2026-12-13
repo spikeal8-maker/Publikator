@@ -98,7 +98,7 @@ export function createOwnerAutomationKey(ownerId: string, input: unknown): any {
   const days = b.days === undefined ? 90 : Number(b.days);
   if (!Number.isInteger(days) || days < 1 || days > 366) throw new OwnerAutomationError('INVALID_INPUT', 'Срок ключа: от 1 до 366 дней.');
   const token = 'pom1_' + crypto.randomBytes(32).toString('base64url');
-  const keyId = id('omk');
+  const keyId = id(b.allowAiCosts===true?'omk_ai':'omk');
   const createdAt = nowIso();
   const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
   db.prepare(`INSERT INTO owner_automation_keys(id,owner_id,name,prefix,key_hash,role,created_at,expires_at)
