@@ -37,7 +37,17 @@ def pin(host, resolve):
     return str(addresses[0])
 
 
-def generate(network, subnet, client, listener, image, providers, resolve=ipv4, outbound_subnet=None):
+def public_web(conf):
+    """Opt into public HTTPS on the existing listener, retaining every pinned route."""
+    if any(conf.count(token) != 1 for token in ("stream {", "proxy_pass $target;",
+                                                "ssl_preread on;", 'default "";', "deny all;")):
+        raise ValueError("Unexpected gateway configuration")
+    hook = Path(__file__).with_name("public-web.conf").read_text(encoding="utf-8")
+    return conf.replace("stream {", "stream {\n    lua_add_variable $web_destination;").replace(
+        "        proxy_pass $target;", hook + "        proxy_pass $web_destination;")
+
+
+def generate(network, subnet, client, listener, image, providers, resolve=ipv4, outbound_subnet=None, enable_public_web=False):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", network):
         raise ValueError("Invalid network name")
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
@@ -92,7 +102,7 @@ stream {{
         "volumes": ["./stream.conf:/etc/publikator-stream.conf:ro"],
         "networks": {"runtime": {"ipv4_address": listener, "aliases": hosts}, "outbound": {}}
     }}, "networks": {"runtime": {"external": True, "name": network}, "outbound": outbound}}
-    return conf, compose
+    return (public_web(conf) if enable_public_web else conf), compose
 
 
 if __name__ == "__main__":
@@ -100,6 +110,7 @@ if __name__ == "__main__":
     for name in ("network", "subnet", "client", "listener", "image", "output"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--outbound-subnet", help="Unused private CIDR when Docker address pools are exhausted")
+    parser.add_argument("--enable-public-web", action="store_true", help="Allow public HTTPS by SNI only on the private listener")
     parser.add_argument("--providers", nargs="+", required=True, choices=PROVIDERS)
     args = vars(parser.parse_args())
     out = Path(args.pop("output"))
