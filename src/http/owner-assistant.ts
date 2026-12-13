@@ -1,3 +1,4 @@
+import {assembleFilm,awaitFilm} from '../owner-ai-film.js';
 import {mediaCatalog} from '../owner-ai-catalog.js';
 import {localOptions,runLocal} from '../owner-ai-local-tools.js';
 import { runStudio } from '../owner-ai-studio.js';
@@ -58,7 +59,24 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
     try {
       const actor=owner(req,true);
       reply.header('Cache-Control','private, no-store');
-      return await runStudio(actor.ownerId,req.body);
+      const data:any=await runStudio(actor.ownerId,req.body);
+      if(data.type==='speech'&&data.data){
+        try{
+          const mp4=await assembleFilm(undefined,undefined,Buffer.from(data.data,'base64'),AbortSignal.timeout(90000));
+          if(mp4.length<=16*1024*1024)data.film=mp4.toString('base64');
+        }catch{/* Preserve the paid MP3 even when a clip cannot be rendered. */}
+      }
+      if(data.type==='video'&&data.url){
+        try{
+          const signal=AbortSignal.timeout(90000);
+          const clip=await awaitFilm(data,async()=>null,signal);
+          if(clip.length<=24*1024*1024){
+            await assembleFilm(clip,undefined,undefined,signal);
+            return {type:'video',id:data.id,data:clip.toString('base64'),mime:'video/mp4'};
+          }
+        }catch{/* Offer the provider's original link. */}
+      }
+      return data;
     } catch (e) {return fail(reply,e);}
   });
   app.post('/api/assistant/compose-text', {bodyLimit: 100000}, async (req,reply) => {

@@ -44,10 +44,11 @@ function videoResult(result:any,requested?:string){
   const id=result?.id;
   if(typeof id!=='string'||!/^gen_[a-zA-Z0-9_-]{1,120}$/.test(id)||(requested&&id!==requested))return badResult();
   if(['failed','cancelled','error','canceled'].includes(result.status))return badResult();
-  const url=publicLink(result.data?.url);
+  const item=Array.isArray(result.data)?result.data[0]:result.data;
+  const url=publicLink(item?.url);
   if(url)return {type:'video',id,url};
-  if(result.data?.b64_json){
-    const data=bytes(result.data.b64_json);
+  if(item?.b64_json){
+    const data=bytes(item.b64_json);
     if(data.toString('ascii',4,8)!=='ftyp')return badResult();
     return {type:'video',id,mime:'video/mp4',data:data.toString('base64')};
   }

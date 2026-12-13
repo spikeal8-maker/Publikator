@@ -181,6 +181,13 @@ export function createStudio(ctx){
         });
         result.append(attach);
       }
+      if(ext==='mp4')result.append(button('Видео в публикацию',()=>handoff('',file)));
+      if(ext==='mp3'&&data.film){
+        result.append(button('Озвучку в публикацию как MP4',()=>{
+          const clip=Uint8Array.from(atob(data.film),ch=>ch.charCodeAt(0));
+          handoff('',new File([clip],'narration.mp4',{type:'video/mp4'}));
+        }));
+      }
       if(ext==='jpg'){
         const caption=el('textarea','');caption.rows=3;caption.value=last;caption.placeholder='Подпись к картинке (необязательно)';
         caption.setAttribute('aria-label','Текст для публикации');
@@ -267,7 +274,7 @@ export function createStudio(ctx){
     }
     return false;
   }
-  return {route,forAnswer(text){
+  return {handoff,route,forAnswer(text){
     const row=el('div','');row.className='answer-tools';
     row.append(button('Картинка по ответу',()=>{last=text.slice(0,20000);open('image',text);}),
       button('В публикацию',()=>handoff(text.slice(0,20000))),

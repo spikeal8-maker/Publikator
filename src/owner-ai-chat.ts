@@ -114,7 +114,7 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
     db.prepare("UPDATE owner_ai_threads SET title=? WHERE id=? AND title='Новый диалог'").run(message.slice(0,80),threadId);
   }).immediate();
   const controller=new AbortController();running.set(runId,controller);
-  const timeout=setTimeout(()=>controller.abort(),taskOptions?360000:240000);timeout.unref();
+  const timeout=setTimeout(()=>controller.abort(),taskOptions?720000:240000);timeout.unref();
   const task = (async()=>{
     const outputs:any[]=[];let calls=0;
     try {

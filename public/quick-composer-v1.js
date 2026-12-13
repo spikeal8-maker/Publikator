@@ -1499,7 +1499,10 @@ export async function openQuickComposer(options = {}) {
     if(options.assistantMaterial && !previous && !state.savedId && !text.value && !state.dirty){
       const {text:copy,file}=options.assistantMaterial;
       if(copy)richEditor.setDocument(plainTextToRichDocument(copy));
-      if(file)addFiles([file]);
+      if(file?.type==='video/mp4' && file.size && file.name.endsWith('.mp4')){
+        state.video={file,url:URL.createObjectURL(file),uploaded:false,remoteId:null};
+        redrawVideo();
+      }else if(file)addFiles([file]);
       markDirty();refreshPreview();
       setStatus('Материал из чата. Проверьте вложения, выберите получателей и время.');
     } else if(options.assistantMaterial) {

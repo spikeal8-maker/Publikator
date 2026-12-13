@@ -122,6 +122,6 @@ export function generatedFile(actor:OwnerActor,uploadId:string){
   assertOwnerActor(actor);
   if(!/^aiup_[A-Za-z0-9-]+$/.test(uploadId))return null;
   const row=db.prepare("SELECT mime_type FROM owner_ai_uploads WHERE id=? AND owner_id=? AND state='READY' AND expires_at>?").get(uploadId,actor.ownerId,nowIso()) as any;
-  if(!row||!['image/jpeg','audio/mpeg'].includes(row.mime_type))return null;
+  if(!row||!['image/jpeg','audio/mpeg','video/mp4'].includes(row.mime_type))return null;
   return {mime:row.mime_type,stream:fs.createReadStream(path.join(ROOT,uploadId))};
 }
