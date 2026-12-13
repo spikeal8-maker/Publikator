@@ -46,6 +46,14 @@ class PrivateGateway(unittest.TestCase):
         self.assertEqual(cfg["services"]["gateway"]["networks"]["runtime"]["aliases"],
                          ["api.telegram.org","oauth2.googleapis.com","sheets.googleapis.com"])
 
+    def test_cloud_opt_in(self):
+        for provider, host in (("polza","polza.ai"),("openai","api.openai.com"),("deepseek","api.deepseek.com")):
+            conf, compose = render(providers=[provider])
+            self.assertEqual(compose["services"]["gateway"]["networks"]["runtime"]["aliases"], [host])
+            self.assertIn(host, conf)
+            with self.assertRaises(ValueError):
+                render(providers=[provider],resolve=lambda _: ["192.168.10.5"])
+
     def test_fail_closed(self):
         for invalid in ("127.0.0.1","169.254.169.254","10.0.0.2","100.65.1.1","198.18.0.1",
                         "192.0.2.1","224.2.2.2","::1","0.0.0.0","255.255.255.255"):

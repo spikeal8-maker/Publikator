@@ -10,6 +10,9 @@ import re
 import socket
 
 PROVIDERS = {
+    "polza": ("polza.ai",),
+    "openai": ("api.openai.com",),
+    "deepseek": ("api.deepseek.com",),
     "telegram": ("api.telegram.org",),
     "vk": ("api.vk.com", "oauth.vk.com"),
     "max": ("platform-api2.max.ru", "iu.oneme.ru", "omub.okcdn.ru"),
