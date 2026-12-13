@@ -78,7 +78,7 @@ export function createStudio(ctx){
     field('check').disabled=active||!connection();
   };
   function show(next,seed){
-    if(active){root.showModal();return;}
+    if(active){if(!root.open)root.showModal();return;}
     const old=picker.value;
     if(seed!==undefined)prompt.value=seed.slice(0,20000);
     action=next;
@@ -234,9 +234,26 @@ export function createStudio(ctx){
   const actions=document.getElementById('studio-actions');
   for(const [key,label] of Object.entries(labels)){
     field('tabs').append(button(label,()=>show(key)));
-    actions.append(button(label,()=>open(key,ctx.message())));
+    actions.append(button(label,()=>{last='';open(key,ctx.message());}));
   }
-  return {forAnswer(text){
+  function route(message){
+    const rules=[
+      ['image',/^(?:\/image|нарисуй(?:те)?|(?:создай|сгенерируй|сделай) (?:картинку|изображение|иллюстрацию|фотографию|обложку))[:, —-]+(.+)$/isu],
+      ['search',/^(?:\/search|(?:найди|поищи|проверь) (?:в интернете|в сети|в вебе))[:, —-]+(.+)$/isu],
+      ['speech',/^(?:\/speech|озвучь(?: текст)?)[:, —-]+(.+)$/isu],
+      ['video',/^(?:\/video|(?:создай|сгенерируй) (?:ролик|видео))[:, —-]+(.+)$/isu]
+    ];
+    for(const [key,re] of rules){
+      const match=re.exec(message);
+      if(match){
+        last='';
+        void open(key,match[1].trim());
+        return true;
+      }
+    }
+    return false;
+  }
+  return {route,forAnswer(text){
     const row=el('div','');row.className='answer-tools';
     row.append(button('Картинка по ответу',()=>{last=text.slice(0,20000);open('image',text);}),
       button('В публикацию',()=>handoff(text.slice(0,20000))),
