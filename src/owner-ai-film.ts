@@ -63,6 +63,8 @@ export async function assembleFilm(video:Buffer|undefined,cover:Buffer|undefined
     args.push('-map_metadata','-1','-c:a','aac','-b:a','128k','-af','apad','-t',length.toFixed(3),
       '-movflags','+faststart','-fs',String(maxBytes()),out);
     await run(config.ffmpegPath,args,opts);
+    // Release the input reservation before validating the final file under the same budget.
+    await prepared?.cleanup();
     const output=await fs.readFile(out);
     if(output.length>=maxBytes())return problem('Готовый ролик превышает ограничение размера.');
     const verified=await prepareVideoUpload('narrated.mp4',Readable.from(output));
