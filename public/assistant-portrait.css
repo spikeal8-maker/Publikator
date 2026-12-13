@@ -1,3 +1,4 @@
+#portrait-settings{margin:0 0 10px;white-space:normal}
 .portrait-dialog{max-width:570px;overflow:auto;overscroll-behavior:contain}
 .portrait-dialog .dialog-body,.portrait-dialog form,.portrait-dialog #portrait-post:not([hidden]){display:grid;gap:14px;min-width:0}
 .portrait-dialog .dialog-head{z-index:2}
