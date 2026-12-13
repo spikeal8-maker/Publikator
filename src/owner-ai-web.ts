@@ -57,6 +57,13 @@ export function site(input:string):URL{
     !/^(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}$/.test(host)||/\.(?:local|lan|internal|onion|localhost|home|invalid|test)$/.test(host))throw Error('host');
   url.hash='';return url;
 }
+// Undici emits an asynchronous error on BodyReadable.destroy(), including
+// for redirects and non-200 responses with a body that was never consumed.
+export function discardWebBody(body:import('node:stream').Readable){
+  body.once('error',()=>{ /* cancellation of a rejected response */ });
+  body.destroy();
+}
+
 async function retrieve(url:URL,article=false){
   const gateway=process.env.PUBLIKATOR_SEARCH_GATEWAY;
   if(gateway && (isIP(gateway)!==4 || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(gateway)))throw Error('gateway');
@@ -67,14 +74,14 @@ async function retrieve(url:URL,article=false){
     const r=await request(url,{dispatcher,method:'GET',maxRedirections:0,signal:AbortSignal.timeout(10000),
       headers:{'user-agent':'Publikator/1.0 (+https://github.com/spikeal8-maker/Publikator)','accept-encoding':'identity',accept:'application/rss+xml,application/json,text/html'}});
     if(article&&[301,302,303,307,308].includes(r.statusCode)&&typeof r.headers.location==='string'){
-      r.body.destroy();throw new Moved(site(new URL(r.headers.location,url).href));
+      discardWebBody(r.body);throw new Moved(site(new URL(r.headers.location,url).href));
     }
-    if(article&&!/^(text\/(?:html|plain)|application\/xhtml\+xml)\b/i.test(String(r.headers['content-type']))){r.body.destroy();throw Error('unsupported');}
-    if(r.statusCode!==200){r.body.destroy();throw Error('unavailable');}
+    if(article&&!/^(text\/(?:html|plain)|application\/xhtml\+xml)\b/i.test(String(r.headers['content-type']))){discardWebBody(r.body);throw Error('unsupported');}
+    if(r.statusCode!==200){discardWebBody(r.body);throw Error('unavailable');}
     const chunks:Buffer[]=[];let total=0;
     for await(const part of r.body){
       total+=part.length;
-      if(total>1024*1024){r.body.destroy();throw Error('limit');}
+      if(total>1024*1024){discardWebBody(r.body);throw Error('limit');}
       chunks.push(Buffer.from(part));
     }
     const text=Buffer.concat(chunks).toString('utf8');
