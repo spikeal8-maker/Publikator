@@ -5,6 +5,7 @@
 <title>ИИ-чат — Publikator</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assistant.css"><link rel="stylesheet" href="/assistant-markdown.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/assistant-studio.css">
+<link rel="stylesheet" href="/assistant-portrait.css">
 </head>
 <body class="workspace-chat">
 <header class="top"><a class="brand" href="/content">Publikator <span>ИИ-чат</span></a><div class="top-actions"><span id="connection-state" class="muted">Подключение…</span><button id="console-open" type="button" hidden>Консоль</button><button id="settings-open" type="button">Настройки</button><a href="/content" class="back">К публикациям</a></div></header>
@@ -35,6 +36,7 @@
     <div><strong id="overview-cloud-count">0</strong><span>Облачные модели</span></div>
     <div><strong id="overview-mcp-state">Проверяем</strong><span>Адрес ChatGPT MCP</span></div>
   </div>
+  <button type="button" id="portrait-settings">Моё фото · личный референс</button>
   <h3>Модели в чате</h3>
   <button type="button" class="media-jump" data-settings-tab="cloud">Настроить картинки, озвучку и видео</button>
   <div id="overview-models" class="settings-connections"></div>
@@ -168,6 +170,47 @@
       </div>
     </details>
   </div>
+</dialog>
+<dialog id="portrait" class="portrait-dialog" aria-labelledby="portrait-title">
+ <div class="dialog-head"><h2 id="portrait-title">Моё фото</h2><button type="button" id="portrait-close" aria-label="Закрыть фото">✕</button></div>
+ <div class="dialog-body">
+  <div class="portrait-profile">
+   <div class="portrait-avatar"><span id="portrait-empty">Нет фото</span><img hidden id="portrait-preview" alt="Мой референс"></div>
+   <div><strong>Личный референс</strong><p>Один снимок на этом сервере, зашифрован до замены или удаления. Только для чата владельца.</p>
+    <div class="portrait-row"><button type="button" id="portrait-pick">Выбрать фото</button><button type="button" hidden id="portrait-remove">Удалить фото</button></div>
+    <input id="portrait-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+   </div>
+  </div>
+  <p id="portrait-note" role="status"></p>
+  <form id="portrait-form">
+   <label>Что изобразить и о чём написать?<textarea id="portrait-text" rows="3" maxlength="5200" required placeholder="Сделай меня на берегу моря и напиши, что я сегодня загораю"></textarea></label>
+   <div class="portrait-row"><strong>Что готовим?</strong><button type="button" id="portrait-mic">Ответить голосом</button></div>
+   <div class="portrait-formats" id="portrait-formats">
+    <button type="button" data-kind="post">Пост с фото</button><button type="button" data-kind="short">Шортс</button>
+    <button type="button" data-kind="story">История</button><button type="button" data-kind="image">Только фото</button>
+   </div>
+   <div id="portrait-post" hidden>
+    <fieldset><legend>Куда добавить?</legend><div id="portrait-accounts"></div></fieldset>
+    <label>Когда, по Москве<input type="text" id="portrait-time" maxlength="80" placeholder="Без даты или завтра в 18:30"></label>
+   </div>
+   <p id="portrait-detail"></p>
+   <label>Ваш ответ или уточнение<textarea id="portrait-answer" rows="2" maxlength="600" placeholder="Пост для канала «техно», завтра в 18:30"></textarea></label>
+   <p id="portrait-choice" aria-live="polite"></p>
+   <label class="portrait-row"><input type="checkbox" id="portrait-agree" required>Разрешаю передать фото в Polza AI для этой генерации</label>
+   <p>Фото получит модель Nano Banana 2. Текст обработает выбранная модель чата. Действуют тарифы провайдеров. Проверьте сходство перед публикацией.</p>
+   <div id="portrait-error" role="alert"></div>
+   <button id="portrait-submit" type="submit" class="primary" disabled>Создать без отправки</button>
+  </form>
+ </div>
+</dialog>
+<dialog id="dictation" class="portrait-dialog" aria-labelledby="dictation-title">
+ <div class="dialog-head"><h2 id="dictation-title">Голосовой ввод</h2><button id="dictation-close" type="button" aria-label="Закрыть запись">✕</button></div>
+ <div class="dialog-body">
+  <p>До 60 секунд. После остановки запись уйдёт на распознавание в Polza AI по тарифу Whisper. Публикатор не сохраняет аудио. Перед отправкой можно исправить текст.</p>
+  <p id="dictation-state" role="status">Нажмите «Начать запись» и говорите.</p>
+  <button class="primary" id="dictation-toggle" type="button">Начать запись</button>
+  <button id="dictation-cancel" type="button">Отмена</button>
+ </div>
 </dialog>
 <script type="module" src="/assistant.js"></script>
 </body></html>

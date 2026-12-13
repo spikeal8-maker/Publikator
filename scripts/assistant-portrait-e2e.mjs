@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import sharp from 'sharp';
+
+const temp=await fs.mkdtemp(path.join(os.tmpdir(),'publikator-owner-mcp-'));
+const reservation=net.createServer();await new Promise(r=>reservation.listen(0,'127.0.0.1',r));const port=reservation.address().port;await new Promise(r=>reservation.close(r));
+const origin='http://127.0.0.1:'+port;
+process.env.NODE_ENV='test';process.env.DATA_DIR=temp;delete process.env.ADMIN_PASSWORD;process.env.APP_MASTER_KEY='owner-mcp-chat-test-master-key-20261104-very-long';process.env.PUBLIC_BASE_URL=origin;
+const {db,migrate,id,nowIso}=await import('../dist/db.js');
+const {createAdminSetupGrant,createOrRecoverAdmin}=await import('../dist/admin-auth.js');
+const {encryptJson}=await import('../dist/crypto.js');
+const {buildApp}=await import('../dist/app.js');
+migrate();
+const session=createOrRecoverAdmin('INITIAL',createAdminSetupGrant('INITIAL'),'owner','owner-chat-fixture-2026-safe','owner-chat-fixture-2026-safe');
+const headers={host:new URL(origin).host,origin,cookie:'publikator_session='+session};
+const projectId=db.prepare('SELECT id FROM projects LIMIT 1').get().id;
+const accountIds=[id('acc'),id('acc')];
+for(const accountId of accountIds)db.prepare("INSERT INTO social_accounts(id,platform,name,credentials_encrypted,enabled,created_at,updated_at) VALUES(?,'telegram',?, ?,1,?,?)").run(accountId,accountId,encryptJson({botToken:'synthetic-bot-secret-not-for-models',chatId:'@fixture'}),nowIso(),nowIso());
+import {chromium} from 'playwright-core';
+db.prepare("UPDATE social_accounts SET name='Техно' WHERE id=?").run(accountIds[0]);
+const {saveAiConnection}=await import('../dist/owner-ai-providers.js');
+const {drawPortrait,dictate,portraitTargets}=await import('../dist/owner-ai-portrait.js');
+const {editorialSchema}=await import('../dist/owner-ai-editorial.js');
+const app=await buildApp();
+let chrome;
+try{
+  const actor={kind:'session',ownerId:'owner',actorId:'owner:owner',session};
+  const profile=saveAiConnection('owner',{provider:'polza',name:'Polza AI',apiKey:'synthetic-fixture-key',model:'test/chat'});
+  const api='/api/assistant/portrait';
+  assert.equal((await app.inject(api)).statusCode,401);
+  assert.equal((await app.inject({method:'PUT',url:api,headers:{...headers,origin:'https://example.org'},payload:{}})).statusCode,403);
+  assert.equal((await app.inject({method:'POST',url:'/api/assistant/dictate',headers,payload:{}})).statusCode,403);
+  await app.listen({host:'127.0.0.1',port});
+  chrome=await chromium.launch({channel:'chrome',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  const page=await chrome.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(11000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.context().addCookies([{name:'publikator_session',value:session,url:origin}]);
+  const response=await page.goto(origin+'/assistant.html');
+  assert.match(response.headers()['permissions-policy'],/microphone=\(self\)/);
+  assert.match((await app.inject('/')).headers['permissions-policy'],/microphone=\(\)/);
+  await page.context().grantPermissions(['microphone'],{origin});
+  await page.waitForFunction(()=>document.querySelector('#connection-select')?.value);
+  const message='Сделай меня на берегу моря и напиши, что я сегодня загораю';
+  await page.locator('#message-input').fill(message);
+  await page.locator('#message-input').press('Enter');
+  await page.locator('#portrait-note').getByText(/Загрузите/, {exact:false}).or(page.getByText(/Загрузите чёткое фото/)).first().waitFor();
+  assert.equal(await page.locator('#portrait-text').inputValue(),message);
+  assert.equal(db.prepare('SELECT count(*) n FROM owner_ai_runs').get().n,0);
+  const jpg=await sharp({create:{width:512,height:512,channels:3,background:'#397ce6'}}).jpeg().withMetadata().toBuffer();
+  const upload=async()=>{
+    const done=page.waitForResponse(r=>r.url().endsWith(api)&&r.request().method()==='PUT');
+    await page.locator('#portrait-file').setInputFiles({name:'portrait.jpg',mimeType:'image/jpeg',buffer:jpg});
+    const result=await done;
+    assert.equal(result.status(),200);
+    return result.json();
+  };
+  const old=await upload();
+  await page.locator('#portrait-remove').waitFor();
+  const saved=await upload();
+  assert.notEqual(saved.revision,old.revision);
+  assert.ok(!(await sharp(Buffer.from(saved.photo,'base64')).metadata()).exif);
+  const files=(await fs.readdir(temp)).filter(n=>n.startsWith('.portrait-'));
+  assert.equal(files.length,1);
+  assert.ok(!(await fs.readFile(path.join(temp,files[0]),'utf8')).includes(saved.photo.slice(0,60)));
+  assert.equal((await app.inject({url:api,method:'DELETE',headers:{...headers,'x-portrait-revision':old.revision}})).statusCode,409);
+  const p={format:'post',revision:saved.revision,consent:true,accounts:[accountIds[0]],time:'завтра в 19:00'};
+  assert.equal(portraitTargets(actor,p)[0].id,accountIds[0]);
+  assert.throws(()=>portraitTargets(actor,{...p,revision:old.revision}));
+  assert.throws(()=>portraitTargets(actor,{...p,format:'short'}));
+  assert.equal(editorialSchema.safeParse({portrait:p,message,connectionId:profile.id,idempotencyKey:'test',confirmCosts:true}).success,false);
+  let paid=0;
+  const image=await drawPortrait('owner',p,'На море',new AbortController().signal,async(c,url,body)=>{
+    paid++;assert.equal(url,'/media');assert.equal(body.input.images[0].data,'data:image/jpeg;base64,'+saved.photo);
+    assert.equal(body.input.images[0].type,'base64');assert.equal(body.input.aspect_ratio,'1:1');
+    return {status:'completed',data:[{b64_json:jpg.toString('base64')}]};
+  });
+  assert.equal(image.type,'image');assert.equal(paid,1);
+  assert.equal((await dictate(actor,'audio/webm',Buffer.from('test'),async(c,url,body)=>{
+    assert.equal(url,'/audio/transcriptions');assert.ok(body.file.startsWith('data:audio/webm;base64,'));
+    return {text:'Техно'};
+  })).text,'Техно');
+  await page.route('**/api/assistant/dictate',async route=>{
+    assert.equal(route.request().headers()['x-dictate-consent'],'polza');
+    await route.fulfill({json:{text:'Пост для Техно, завтра в 19:00.'}});
+  });
+  await page.locator('#portrait-mic').click();
+  await page.locator('#dictation-toggle').click();
+  try{await page.getByText('Остановить и распознать',{exact:true}).waitFor();}
+  catch(e){console.log('Recorder',await page.locator('#dictation-state').innerText(),errors);throw e;}
+  await page.waitForTimeout(600);
+  await page.locator('#dictation-toggle').click();
+  await page.locator('#portrait-post').waitFor();
+  assert.equal(await page.locator('#portrait-time').inputValue(),p.time);
+  assert.equal(await page.locator('#portrait-accounts input:checked').inputValue(),accountIds[0]);
+  assert.ok(await page.locator('#portrait').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  assert.equal(await page.locator('#portrait-agree').isChecked(),false);
+  let sent;
+  await page.route('**/api/assistant/runs',route=>{
+    sent=route.request().postDataJSON();return route.fulfill({status:400,json:{error:'fixture stop'}});
+  });
+  await page.locator('#portrait-agree').check();
+  await page.locator('#portrait-submit').click();
+  await page.locator('#portrait-error').getByText(/fixture/).or(page.getByText('fixture stop')).first().waitFor();
+  assert.deepEqual(sent.editorial.portrait,p);
+  assert.ok(sent.message.includes(message)&&sent.message.includes('Пост для Техно'));
+  assert.ok(!JSON.stringify(sent).includes(saved.photo.slice(0,50)));
+  page.once('dialog',d=>d.accept());
+  await page.locator('#portrait-remove').click();
+  await page.getByText(/Загрузите чёткое фото/).waitFor();
+  assert.equal((await fs.readdir(temp)).filter(n=>n.startsWith('.portrait-')).length,0);
+  assert.deepEqual(errors,[]);
+  console.log('AI-PORTRAIT owner, encryption, consent, real MediaRecorder with synthetic device, clarification and provider payload PASS');
+}finally{
+  await chrome?.close();await app.close();db.close();await fs.rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}
