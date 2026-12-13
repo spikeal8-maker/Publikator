@@ -80,7 +80,7 @@ export function createFavorites({api,connections,redraw,selectText}){
   function checkLocal(){
     const seq=++probe,c=selected();
     warning.hidden=true;
-    if(!c||!['ollama','llamacpp'].includes(c.provider))return;
+    if(!c||enabled().length<2||!['ollama','llamacpp'].includes(c.provider))return;
     const model=currentChat().model||c.model;
     api('/api/assistant/connections/'+encodeURIComponent(c.id)+'/models',{signal:AbortSignal.timeout(8500)})
       .then(data=>{if(seq===probe&&!data.models.includes(model))showWarning(c.name+' не видит '+model+'. Проверьте выбор модели.');})

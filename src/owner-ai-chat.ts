@@ -126,7 +126,7 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
       controller.signal.throwIfAborted();
       const allowWrites=requestedWrites && c.access_mode==='OWNER_TOOLS';
       if(taskOptions){
-        const result=await editorial(actor,{...taskOptions,message,connectionId,chatModel,idempotencyKey:runId},registry.execute,controller.signal,
+        const result=await editorial(actor,{...taskOptions,message,connectionId,...(chatModel?{chatModel}:{}),idempotencyKey:runId},registry.execute,controller.signal,
           stage=>{db.prepare("UPDATE owner_ai_runs SET current_operation=?,updated_at=? WHERE id=? AND status='RUNNING'").run(stage,nowIso(),runId);});
         const data={text:result.text,actions:[{tool:'publikator_prepare_publication',result}]};
         appendMessage(threadId,{role:'assistant',content:result.text,generated:result.media});

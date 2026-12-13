@@ -121,11 +121,13 @@ function renderConnectionCards() {
   fill('overview-models', connections.filter(c => c.enabled), 'Добавьте модель во вкладке локальных или облачных моделей.');
   fill('cloud-connections', cloud, 'Облачных подключений пока нет.');
 }
+let requestedActions=$('allow-writes').checked;
+$('allow-writes').addEventListener('change',()=>{requestedActions=$('allow-writes').checked;});
 function updateChatAccess() {
   const connection = connections.find((item) => item.id === currentChat().connectionId);
   const readOnly = connection?.accessMode === 'READ_ONLY';
   $('allow-writes').disabled = readOnly;
-  if (readOnly) $('allow-writes').checked = false;
+  $('allow-writes').checked = !readOnly&&requestedActions;
   $('allow-writes').closest('label').title = readOnly ? 'Для этой модели включён режим «Только чтение».' : '';
 }
 
