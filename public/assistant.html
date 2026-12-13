@@ -120,6 +120,16 @@
 <p class="hint">Выберите права профиля. Для первого подключения администратор привязывает этот идентификатор к OAuth на сервере.</p>
 </div>
 <p id="chatgpt-permission-status" role="status"></p>
+<form id="task-settings" hidden>
+  <fieldset><legend>Автозадачи ChatGPT</legend>
+  <p>Разрешить этому подключению расходовать баланс Polza AI на поиск, текст, картинки, озвучку и видео. Только черновики в доступных проектах и каналах. Отправка выключена.</p>
+  <label>Модель для текста<select id="task-profile"></select></label>
+  <label>Лимит задач<select id="task-mode"><option value="off">Выключено</option><option value="daily">В сутки по Москве</option><option value="unlimited">Без суточного лимита</option></select></label>
+  <label id="task-limit-row" hidden>Задач в сутки<input id="task-limit" type="number" min="1" max="10000" value="3"></label>
+  <label><input id="task-agree" type="checkbox"> Подтверждаю расходы по тарифам Polza AI</label>
+  <button type="submit">Сохранить режим автозадач</button>
+  <p id="task-feedback" role="status"></p></fieldset>
+</form>
 <form id="chatgpt-grant-form" hidden>
 <fieldset><legend>Действия</legend><div id="chatgpt-grant-scopes"></div></fieldset>
 <fieldset><legend>Проекты</legend><div id="chatgpt-grant-projects"></div></fieldset>

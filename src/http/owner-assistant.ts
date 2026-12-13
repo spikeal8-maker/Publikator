@@ -1,3 +1,4 @@
+import {taskSettings,setTaskSettings} from './chatgpt-editorial.js';
 import {assembleFilm,awaitFilm} from '../owner-ai-film.js';
 import {mediaCatalog} from '../owner-ai-catalog.js';
 import {localOptions,runLocal} from '../owner-ai-local-tools.js';
@@ -41,6 +42,12 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
       return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff')
         .header('Cross-Origin-Resource-Policy','same-origin').type(data.mime).send(data.stream);
     }catch(e){return fail(reply,e);}
+  });
+  app.get('/api/assistant/chatgpt-tasks',async(req,reply)=>{
+    try{owner(req);return taskSettings();}catch(e){return fail(reply,e);}
+  });
+  app.put('/api/assistant/chatgpt-tasks',{bodyLimit:4096},async(req,reply)=>{
+    try{owner(req,true);return setTaskSettings(req.body);}catch(e){return fail(reply,e);}
   });
   app.get('/api/assistant/media-models',async(req,reply)=>{
     try{const a=owner(req);reply.header('cache-control','private, no-store');return await mediaCatalog(a.ownerId);}catch(e){return fail(reply,e);}

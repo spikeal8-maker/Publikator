@@ -81,14 +81,14 @@ function json(reply:any){
 }
 
 const defaults={catalog:mediaCatalog,complete:modelCompletion,search:searchInternet,studio:runStudio};
-export async function prepareEditorialContent(ownerId:string,input:Input,signal:AbortSignal,step:(title:string)=>void,services=defaults,resume=false){
+export async function prepareEditorialContent(ownerId:string,input:Input,signal:AbortSignal,step:(title:string)=>void,services=defaults,resume=false,requested?:ReturnType<typeof mediaIntent>){
     const c=getAiConnection(ownerId,input.connectionId);
     const message=input.message;
-    const intent=mediaIntent(message);
+    const intent=requested??mediaIntent(message);
     const url=message.match(/https:\/\/[^\s<>"«»]+/i)?.[0]?.replace(/[.,;!?)]+$/,'');
     const lookup=!!url||/найди|поищи|поиск|проверь|источник|интернет|в сети|свежи|последни[ех]|актуальн|новост/iu.test(message)&&!/без поиска|не ищи|без интернета/iu.test(message);
     step('Подбираю инструменты');
-    const catalog=intent.image||intent.speech||intent.video?(await services.catalog(ownerId)).models:[];
+    const catalog=intent.image||intent.speech||intent.video?(await services.catalog(ownerId)).models.filter(m=>!requested||m.connectionId===c.id):[];
     const images=intent.image?candidates(catalog,'image',input.image):[];
     const videos=intent.video?candidates(catalog,'video',input.video):[];
     const voices=intent.speech?candidates(catalog,'speech',input.speech):[];

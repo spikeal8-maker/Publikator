@@ -1,3 +1,4 @@
+import {queueTask,readTask,taskSchema,lookupSchema,stopEditorialJobs} from './chatgpt-editorial.js';
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
@@ -42,6 +43,7 @@ function pageQuery(input: z.infer<typeof page>) {
 export async function registerChatGPTMcp(app: FastifyInstance, issuer: Issuer | null) {
   if (!issuer) return;
 
+  app.addHook('onClose',async()=>stopEditorialJobs());
   const url = new URL(issuer.resource);
   const metadata = new URL(CHATGPT_RESOURCE_METADATA, url).href;
   const challenge = (error: 'invalid_token' | 'insufficient_scope', scope?: Scope) =>
@@ -183,6 +185,16 @@ export async function registerChatGPTMcp(app: FastifyInstance, issuer: Issuer | 
         ...policy('media:import', false),
         _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['media:import', 'posts:write'] }] },
       }, async (args) => invoke('media:import', (identity) => attachManagedAgentMedia(identity, args)));
+      server.registerTool('publikator_prepare_publication',{
+        description:'По одной явной просьбе пользователя запустить автозадачу с расходом баланса Polza AI. Сначала получите точные projectId и targetAccountIds. message — задание редактору по-русски, с просьбой о поиске при необходимости. media — text, image, speech, image_speech, video или video_speech. scheduledAt — необязательная дата ISO с часовым поясом. Не отправляет пост. Сохраните один idempotencyKey на задачу. Опросите publikator_get_task до завершения без повторного заказа.',
+        inputSchema:taskSchema,
+        annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:true},
+        _meta:{securitySchemes:[{type:'oauth2',scopes:['posts:read','posts:write']}]}
+      },async args=>invoke('posts:write',identity=>queueTask(identity,args)));
+      server.registerTool('publikator_get_task',{
+        description:'Проверить ход автозадачи по тому же ключу и проекту. CLAIMED означает, что нужно повторить опрос. При COMPLETED прочитайте публикацию. RECOVERY_NEEDED требует проверки, новый платный вызов не нужен.',
+        inputSchema:lookupSchema,...policy('posts:read',true)
+      },async args=>invoke('posts:read',identity=>readTask(identity,args)));
       return server;
     }, { legacy: 'stateless', maxRequestBodySize: 64 * 1024 });
 
