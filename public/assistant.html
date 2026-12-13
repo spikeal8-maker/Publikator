@@ -36,6 +36,7 @@
     <div><strong id="overview-mcp-state">Проверяем</strong><span>Адрес ChatGPT MCP</span></div>
   </div>
   <h3>Модели в чате</h3>
+  <button type="button" class="media-jump" data-settings-tab="cloud">Настроить картинки, озвучку и видео</button>
   <div id="overview-models" class="settings-connections"></div>
   <button type="button" id="add-local-server" hidden>Добавить ещё один локальный сервер</button>
   <label>Модель по умолчанию для этого браузера<select id="default-connection"></select></label>
@@ -69,6 +70,9 @@
   </section>
 </section>
 <section role="tabpanel" id="settings-panel-cloud" aria-labelledby="settings-tab-cloud" hidden>
+  <section class="media-prefs"><h3>Генерация медиа</h3>
+  <p>Текст пишет выбранная модель чата. Здесь можно отдельно выбрать исполнителей для каждого формата. Настройки сохраняются в этом браузере. Генерация оплачивается по тарифу провайдера.</p>
+  <div id="media-choices" aria-live="polite"></div></section>
   <h3>Облачные подключения</h3>
   <div class="provider-actions">
     <button type="button" data-new-provider="polza">Добавить Polza AI</button>

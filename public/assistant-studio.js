@@ -1,3 +1,4 @@
+import {defaults,preferredMedia} from './assistant-media.js';
 const labels={image:'Картинка',search:'Поиск',rewrite:'Обработка',speech:'Озвучка',video:'Видео',file:'Файл'};
 const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
 const button=(text,action)=>{
@@ -7,8 +8,8 @@ const modes={
   image:'Укажите, что нарисовать. В облако уйдёт только описание. Результат можно передать в обычный пост.',
   search:'Polza AI найдёт материалы в интернете и вернёт ссылки. История и данные Публикатора в поиск не попадут.',
   rewrite:'Выберите любую подключённую модель. Ей будут переданы текст и задание без истории и инструментов.',
-  speech:'Озвучка в MP3 через Polza AI · google/gemini-3.8-flash-tts · голос Alloy.',
-  video:'Короткий ролик через Polza AI · Wan 2.6 · 5 секунд · 720p. Скопируйте номер после заказа.',
+  speech:'Озвучка в MP3 через Polza AI · голос Alloy.',
+  video:'Короткий ролик через Polza AI · Wan 2.6 или Veo Lite · 720p. Скопируйте номер после заказа.',
   file:'Текст можно отредактировать и сохранить на этом устройстве. Для таблицы разделяйте столбцы табуляцией.'
 };
 function fileFrom(text,format){
@@ -60,6 +61,7 @@ export function createStudio(ctx){
     if(url)URL.revokeObjectURL(url);
     url=null;result.replaceChildren();result.hidden=true;
   };
+  let catalog=[];
   const setModel=()=>{
     const polza=connection()?.provider==='polza';
     const own=connection()?.provider==='local';
@@ -73,7 +75,16 @@ export function createStudio(ctx){
     else if(action!=='file')field('price').textContent='Запрос к облачной модели может расходовать баланс.';
     const choices=polza?['openai/gpt-image-1.5','google/gemini-3.1-flash-image']:['gpt-image-2.5-flare','gpt-image-2.5-sunburst'];
     root.querySelector('datalist').replaceChildren(...choices.map(x=>new Option(x,x)));
-    field('model').value=connection()?choices[0]:'';
+    const pref=preferredMedia(action);
+    const rows=catalog.filter(m=>m.kind===action&&m.connectionId===picker.value);
+    const chosen=rows.find(m=>m.model===pref?.model&&picker.value===pref.connectionId)||rows.find(m=>m.model===defaults[action])||rows[0];
+    if(rows.length)root.querySelector('datalist').replaceChildren(...rows.map(x=>new Option(x.description,x.model)));
+    field('model').value=chosen?.model||(connection()?choices[0]:'');
+    if(!own&&['video','speech'].includes(action)){
+      field('model').value=chosen?.model||defaults[action];
+      field('hint').textContent=modes[action]+' Модель — '+field('model').value+'. Для выбора откройте «Настроить».';
+    }
+    if(!own&&action==='image'&&field('model').value==='tongyi-mai/z-image')field('hint').textContent+=' Z-Image использует пропорции 1:1, 3:4 и 4:3.';
     field('go').disabled=active||(action!=='file'&&!connection());
     field('check').disabled=active||!connection();
   };
@@ -97,7 +108,7 @@ export function createStudio(ctx){
     if(chosen&&['ollama','llamacpp'].includes(chosen.provider))field('summary').value=chosen.id;
     const available=localTools().concat(ctx.connections().filter(c=>c.enabled&&(action==='rewrite'||c.provider==='polza'||(action==='image'&&c.provider==='openai'))));
     picker.replaceChildren(...available.map(c=>new Option(c.name+' · '+c.model,c.id)));
-    const preferred=action==='rewrite'?ctx.selected():old;
+    const preferred=action==='rewrite'?ctx.selected():preferredMedia(action)?.connectionId||old;
     if(available.some(c=>c.id===preferred))picker.value=preferred;
     if(!available.length && action!=='file'){
       picker.add(new Option('Нет подходящего подключения',''));
@@ -109,6 +120,9 @@ export function createStudio(ctx){
   }
   async function open(next,text){
     try{local=await ctx.api('/api/assistant/local-tools');}catch{local={};}
+    if(ctx.connections().some(c=>c.enabled&&['polza','openai'].includes(c.provider))){
+      try{catalog=(await ctx.api('/api/assistant/media-models')).models;}catch{catalog=[];}
+    }
     if(root.open)return;
     if(active){root.showModal();return;}
     if(prompt.value && text && prompt.value!==text && !confirm('Заменить текст в инструментах выбранным материалом?'))text=undefined;
@@ -186,13 +200,13 @@ export function createStudio(ctx){
     const job=field('job').value.trim();
     if(check && (!job||(selectedJob?.id===job&&selectedJob.connectionId!==c.id)))return say('Укажите номер и исходное подключение.');
     const model=field('model').value.trim();
-    const summary=c.name+' · '+(action==='image'?model:action==='video'?'wan/2.6':action==='speech'?'google/gemini-3.8-flash-tts':c.model);
+    const summary=c.name+' · '+(['image','video','speech'].includes(action)?model:c.model);
     const synthesis=c.id==='local-search'?ctx.connections().find(row=>row.enabled&&row.id===field('summary').value):null;
     if(synthesis&&!['ollama','llamacpp'].includes(synthesis.provider)&&!confirm('Передать запрос и результаты поиска в '+synthesis.name+'? Модель может расходовать баланс.'))return;
     if(!check && !['ollama','llamacpp','local'].includes(c.provider)&&!confirm('Отправить текст в '+summary+'? Провайдер может списать средства за один запрос.'))return;
     const body={connectionId:c.id,expectedRevision:c.revision,action:check?'status':action,confirm:true,
       ...(check?{job}:{prompt:text}),...(action==='rewrite'?{instruction:field('instruction').value}:{}),
-      ...(action==='image'?{model,size:field('size').value}:{})};
+      ...(action==='image'?{model,size:field('size').value}:['speech','video'].includes(action)?{mediaModel:model}:{})};
     active=true;
     const controls=[...root.querySelectorAll('button:not([data-s="close"]),input,select,textarea')].filter(e=>!e.disabled);
     controls.forEach(e=>e.disabled=true);say('Выполняется запрос…');
