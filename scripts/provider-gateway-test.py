@@ -46,6 +46,20 @@ class PrivateGateway(unittest.TestCase):
         self.assertEqual(cfg["services"]["gateway"]["networks"]["runtime"]["aliases"],
                          ["api.telegram.org","oauth2.googleapis.com","sheets.googleapis.com"])
 
+    def test_public_web_explicit_only(self):
+        old, project = render()
+        web, updated = render(enable_public_web=True)
+        self.assertNotIn("preread_by_lua", old)
+        self.assertEqual(project, updated)
+        for line in old.splitlines():
+            if "proxy_pass" not in line:
+                self.assertIn(line,web)
+        for token in ["lua_add_variable $web_destination;", "127.0.0.11", "if not public(row.address)",
+                      "if not name_ok(name)", 'selected..":443"', "proxy_pass $web_destination;"]:
+            self.assertIn(token, web)
+        self.assertNotIn("proxy_pass $target;",web)
+        self.assertEqual(web.count("listen "),1)
+
     def test_cloud_opt_in(self):
         for provider, host in (("polza","polza.ai"),("openai","api.openai.com"),("deepseek","api.deepseek.com")):
             conf, compose = render(providers=[provider])
