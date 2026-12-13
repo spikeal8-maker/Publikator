@@ -84,9 +84,7 @@ jobs:
         run: node scripts/composer-cover-e2e.mjs
 
       - name: AI-LOCAL dedicated search and verified ComfyUI outputs
-        run: |
-          node scripts/assistant-local-tools-e2e.mjs
-          PUBLIKATOR_SEARCH_SECRET=$(openssl rand -hex 32) docker compose -f deploy/assistant-search/compose.yaml config -q
+        run: node scripts/assistant-local-tools-e2e.mjs
       - name: AI-STUDIO tools, evidence, file download and composer handoff
         run: node scripts/assistant-studio-e2e.mjs
 

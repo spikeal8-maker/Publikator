@@ -11,9 +11,17 @@ const {localOptions,runLocal,searchEvidence}=await import('../dist/owner-ai-loca
 const sharp=(await import('sharp')).default;
 try{
   migrate();
-  process.env.PUBLIKATOR_SEARCH_URL='http://169.254.169.254/';
-  assert.equal(localOptions().search,false);
-  process.env.PUBLIKATOR_SEARCH_URL='http://10.12.13.14:8080';
+  const {searchInternet,parseSearch,readPage,site}=await import('../dist/owner-ai-web.js');
+  for(const bad of ['https://127.0.0.1/','http://example.org','https://foo.internal/','https://user@example.com','https://example.com:8081/'])assert.throws(()=>site(bad));
+  const pageText='Содержание статьи для редакции о прогулках по городу в июне во время белых ночей.';
+  const article=await searchInternet('https://example.com/news',async(url,article)=>{
+    assert.equal(article,true);
+    return readPage(url,'<title>Новости</title><article><script>hidden</script><p>'+pageText+'</p></article>');
+  });
+  assert.equal(article.results[0].content,pageText);
+  assert.equal(parseSearch('www.bing.com','<rss><item><title>A</title><link>https://example.org</link></item></rss>')[0].title,'A');
+  assert.equal(parseSearch('html.duckduckgo.com','<a class="result__a" href="https://example.com">Заголовок</a>')[0].title,'Заголовок');
+  assert.equal(parseSearch('ru.wikipedia.org','{"query":{"search":[{"pageid":123,"title":"Wiki"}]}}')[0].url,'https://ru.wikipedia.org/?curid=123');
   process.env.PUBLIKATOR_COMFY_URL='http://10.12.13.15:8188';
   process.env.PUBLIKATOR_COMFY_CHECKPOINT='sdxl-base.safetensors';
   assert.equal(localOptions().search,true);assert.equal(localOptions().image,true);
@@ -21,12 +29,11 @@ try{
   assert.throws(()=>searchEvidence({results:[{url:'javascript:abc'}]}),/страниц/);
   assert.throws(()=>searchEvidence({}),/формат/);
   const a={action:'search',prompt:'белые ночи & #q',confirm:true};
-  const r=await runLocal('owner',a,async(origin,path,body)=>{
-    assert.equal(origin,'http://10.12.13.14:8080');
-    assert.equal(new URL(path,origin).searchParams.get('q'),a.prompt);
-    assert.equal(body,undefined);
-    return {results:[{url:'https://example.org/',title:'<b>Сайт</b>',content:'Факт'},{url:'https://example.org/#a'},{url:'https://127.0.0.1/'}],unresponsive_engines:[['engine']]};
-  });
+  const r=await runLocal('owner',a,undefined,async q=>searchInternet(q,async url=>{
+    if(url.hostname!=='www.bing.com')throw Error('offline');
+    assert.equal(url.searchParams.get('q'),a.prompt);
+    return [{url:'https://example.org/',title:'<b>Сайт</b>',content:'Факт'},{url:'https://example.org/#a'},{url:'https://127.0.0.1/'}];
+  }));
   assert.equal(r.sources.length,1);assert.equal(r.sources[0].title,'Сайт');assert.ok(r.partial);
   await assert.rejects(runLocal('owner',{...a,confirm:false}));
   let graph,job,calls=0;

@@ -51,7 +51,7 @@ export function createStudio(ctx){
   let action='image', active=false, url, last='', selectedJob=null;
   let local={};
   const localTools=()=>[
-    ...(local.search&&action==='search'?[{id:'local-search',provider:'local',name:'Поиск Публикатора',model:'SearXNG',enabled:true}]:[]),
+    ...(local.search&&action==='search'?[{id:'local-search',provider:'local',name:'Поиск Публикатора',model:'Веб и статьи',enabled:true}]:[]),
     ...(local.image&&action==='image'?[{id:'local-image',provider:'local',name:'ComfyUI',model:local.checkpoint,enabled:true}]:[])
   ];
   const connection=()=>[...localTools(),...ctx.connections()].find(c=>c.id===picker.value && c.enabled);
@@ -68,7 +68,7 @@ export function createStudio(ctx){
     field('summaryRow').hidden=!(own&&action==='search');
     field('readFile').hidden=!['file','rewrite','speech'].includes(action);
     field('job').value=selectedJob?.connectionId===picker.value?selectedJob.id:'';
-    field('hint').textContent=own?(action==='image'?'ComfyUI · квадрат 1024 × 1024. После запуска проверьте статус задания.':'Собственный поиск Публикатора. Выберите модель для ответа или получите только найденные страницы.'):modes[action];
+    field('hint').textContent=own?(action==='image'?'ComfyUI · квадрат 1024 × 1024. После запуска проверьте статус задания.':'Введите запрос или одну HTTPS-ссылку на статью. Выберите модель для ответа или получите только источники.'):modes[action];
     if(own)field('price').textContent=action==='image'?'Локальная очередь ComfyUI':'В поиск уйдёт только запрос.';
     else if(action!=='file')field('price').textContent='Запрос к облачной модели может расходовать баланс.';
     const choices=polza?['openai/gpt-image-1.5','google/gemini-3.1-flash-image']:['gpt-image-2.5-flare','gpt-image-2.5-sunburst'];
@@ -204,7 +204,7 @@ export function createStudio(ctx){
         try{
           const answer=await ctx.api('/api/assistant/studio',{method:'POST',body:JSON.stringify({
             action:'rewrite',confirm:true,connectionId:synthesis.id,expectedRevision:synthesis.revision,
-            instruction:'Ответь по найденным страницам со ссылками [1], [2]. Не придумывай факты. Запрос: '+text,prompt:data.text
+            instruction:'Ответь по источникам со ссылками [1], [2]. Не придумывай факты. '+(text.startsWith('https://')?'Сделай обзор статьи.':'Запрос: '+text),prompt:data.text
           })});
           data.text=answer.text;
         }catch{data.note='Модель не подготовила ответ. Ниже найденные материалы и ссылки.';}

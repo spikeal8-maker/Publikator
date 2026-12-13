@@ -1,3 +1,4 @@
+import {searchInternet} from './owner-ai-web.js';
 import {randomUUID,randomInt} from 'node:crypto';
 import {isIP} from 'node:net';
 import {OwnerAutomationError,objectValue,boundedString} from './owner-automation.js';
@@ -16,12 +17,12 @@ function origin(value:string|undefined){
 }
 function config(){
   const name=process.env.PUBLIKATOR_COMFY_CHECKPOINT||'';
-  return {search:origin(process.env.PUBLIKATOR_SEARCH_URL),image:origin(process.env.PUBLIKATOR_COMFY_URL),
+  return {image:origin(process.env.PUBLIKATOR_COMFY_URL),
     name:/^[\p{L}\p{N}_. -]{1,140}\.safetensors$/u.test(name)?name:''};
 }
 export function localOptions(){
   const c=config();
-  return {search:Boolean(c.search),image:Boolean(c.image&&c.name),checkpoint:c.image?c.name:''};
+  return {search:true,image:Boolean(c.image&&c.name),checkpoint:c.image?c.name:''};
 }
 async function request(base:string,path:string,body?:object,png=false):Promise<any>{
   try{
@@ -57,7 +58,7 @@ export function searchEvidence(data:any){
     if(sources.some(s=>s.url===u.href))continue;
     const title=plain(entry.title,210)||u.hostname;
     sources.push({title,url:u.href});
-    text.push([sources.length+'. '+title,plain(entry.content,760),u.href].join('\n'));
+    text.push([sources.length+'. '+title,plain(entry.content,data.results.length===1?15000:760),u.href].join('\n'));
     if(sources.length>=6)break;
   }
   if(!sources.length)return problem(data.results.length?'Поиск не вернул подходящих публичных страниц.':
@@ -78,15 +79,17 @@ function graph(name:string,prompt:string,prefix:string){
 }
 const running=new Set<string>();
 const jobs=new Map<string,{owner:string;origin:string;prefix:string;expires:number}>();
-export async function runLocal(owner:string,value:unknown,send=request){
+export async function runLocal(owner:string,value:unknown,send=request,search=searchInternet){
   const b=objectValue(value),c=config();
   if(b.confirm!==true)return problem('Подтвердите действие.',400);
   if(running.has(owner))return problem('Дождитесь предыдущего запроса.',409);
   running.add(owner);
   try{
-    if(b.action==='search'&&c.search){
-      const qs=new URLSearchParams({q:boundedString(b.prompt,'запрос',500),format:'json',language:'ru-RU',safesearch:'2',categories:'general'});
-      return searchEvidence(await send(c.search,'/search?'+qs));
+    if(b.action==='search'){
+      const input=boundedString(b.prompt,'запрос',2000);
+      if(!input.startsWith('https://')&&input.length>500)return problem('Сократите запрос до 500 символов.',400);
+      const data=await search(input).catch(()=>problem('Не удалось прочитать страницу. Укажите общедоступный HTTPS-адрес текстовой статьи.'));
+      return searchEvidence(data);
     }
     if(!c.image||!c.name||!['image','status'].includes(b.action))return problem('Локальный инструмент не настроен.',409);
     for(const [key,item] of jobs)if(item.expires<Date.now())jobs.delete(key);
