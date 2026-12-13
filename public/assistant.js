@@ -1,3 +1,4 @@
+import {loadTasks} from './chatgpt-editorial.js';
 import {preferredMedia,renderMedia} from './assistant-media.js';
 import {createStudio} from './assistant-studio.js';
 import {createModelPicker} from './assistant-model-picker.js';
@@ -265,6 +266,7 @@ function activateSettings(tabName, { focus = false, openLocal = true } = {}) {
     $(tab.getAttribute('aria-controls')).hidden = !active;
   }
   if (tabName !== 'mcp') clearNewMcpKey();
+  if(tabName!=='access')$('task-agree').checked=false;
   const changed = modelPanel !== tabName;
   if (changed) {
     closeConnectionEditor();
@@ -276,6 +278,7 @@ function activateSettings(tabName, { focus = false, openLocal = true } = {}) {
   if (tabName === 'access' && !chatGPTGrantLoaded) {
     chatGPTGrantLoaded = true;
     void loadChatGPTGrant();
+    void loadTasks(api);
   }
   if (focus) selected.focus();
 }

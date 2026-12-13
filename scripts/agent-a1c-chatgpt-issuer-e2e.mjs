@@ -411,9 +411,9 @@ try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
       'publikator_attach_cloud_media', 'publikator_create_text_draft', 'publikator_edit_text_draft',
-      'publikator_get_publication', 'publikator_get_publication_analytics', 'publikator_get_text_draft',
+      'publikator_get_publication', 'publikator_get_publication_analytics', 'publikator_get_task', 'publikator_get_text_draft',
       'publikator_list_accounts', 'publikator_list_media_sources', 'publikator_list_projects',
-      'publikator_list_publications', 'publikator_list_text_drafts',
+      'publikator_list_publications', 'publikator_list_text_drafts', 'publikator_prepare_publication',
     ]);
     const projects = await client.callTool({ name: 'publikator_list_projects', arguments: {} });
     assert.equal(JSON.parse(projects.content[0].text).items[0].id, projectId);
@@ -567,6 +567,52 @@ try {
     const manualImage = await saveImageVersioned(manual.id, 'owner-test.png', image, manual.content_version);
     const existingMedia = await app.inject({ method: 'GET', url: '/public-media/' + manualImage.media.relative_path });
     assert.equal(existingMedia.statusCode, 200);
+    const {queueTask,taskSettings}=await import('../dist/http/chatgpt-editorial.js');
+    const {saveAiConnection}=await import('../dist/owner-ai-providers.js');
+    const profile=saveAiConnection('owner',{provider:'polza',model:'test/chat',name:'Test',apiKey:'synthetic-fixture-key'});
+    const url='/api/assistant/chatgpt-tasks';
+    const settings={mode:'daily',limit:1,connectionId:profile.id,confirm:true};
+    const ownerOptions={cookie:'publikator_session='+owner,origin};
+    const set=(payload,headers=ownerOptions)=>app.inject({method:'PUT',url,headers,payload});
+    const task={projectId,targetAccountIds:[accountId],idempotencyKey:'task-chatgpt-1',message:'Сделай пост с картинкой',media:'image',confirmCosts:true,scheduledAt:'2098-04-04T18:30:00+03:00'};
+    const submit=args=>client.callTool({name:'publikator_prepare_publication',arguments:args});
+    assert.equal((await submit(task)).isError,true);
+    assert.equal((await set(settings,{...ownerOptions,origin:'https://example.org'})).statusCode,403);
+    assert.equal((await set({...settings,confirm:false})).statusCode,400);
+    assert.equal((await set(settings)).statusCode,200);
+    assert.equal((await submit({...task,targetAccountIds:[deniedAccount]})).isError,true);
+    const who={agentId,tokenScopes:scopes,...db.prepare('SELECT p.token_version AS tokenVersion,g.grant_version AS grantVersion FROM agent_principals p JOIN agent_grants g ON g.agent_id=p.id WHERE p.id=?').get(agentId)};
+    let paid=0;
+    const generate=async()=>{
+      paid++;
+      return {complete:true,title:'Synthetic post',body:'Generated',attachment:{data:image,kind:'image'}};
+    };
+    assert.equal(queueTask(who,task,generate).phase,'CLAIMED');
+    assert.equal((await submit({...task,idempotencyKey:'over-limit'})).isError,true);
+    let status;
+    for(let i=0;i<60;i++){
+      const read=await client.callTool({name:'publikator_get_task',arguments:{projectId,idempotencyKey:task.idempotencyKey}});
+      status=JSON.parse(read.content[0].text);
+      if(status.phase!=='CLAIMED')break;
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+    assert.equal(status.phase,'COMPLETED',JSON.stringify(status));
+    assert.equal(JSON.parse((await submit(task)).content[0].text).postId,status.postId);
+    assert.equal(paid,1);
+    const generated=JSON.parse((await getPublication(status.postId)).content[0].text);
+    assert.equal(generated.status,'DRAFT');assert.equal(generated.media.length,1);
+    assert.equal(generated.scheduleMode,'MANUAL');assert.equal(generated.scheduledAtUtc,null);
+    assert.equal(status.proposedAtUtc,'2098-04-04T15:30:00.000Z');
+    const calendar=await app.inject({method:'GET',url:'/api/calendar?from=2098-04-04&to=2098-04-05',headers:ownerOptions});
+    assert.equal(calendar.statusCode,200);
+    assert.equal(calendar.json().items.some(p=>p.id===status.postId),false);
+    assert.equal(calendar.json().proposalItems.find(p=>p.id===status.postId)?.proposed_at_utc,status.proposedAtUtc);
+    assert.throws(()=>db.prepare("UPDATE posts SET schedule_mode='AT' WHERE id=?").run(status.postId),/AGENT_OWNER_CONSENT_REQUIRED/);
+    assert.equal((await set({...settings,mode:'unlimited'})).statusCode,200);
+    assert.equal(taskSettings().mode,'unlimited');
+    assert.equal((await set({...settings,mode:'off'})).statusCode,200);
+    assert.equal((await submit({...task,idempotencyKey:'off'})).isError,true);
+    console.log('AI-MCP scoped task, payment gate, daily cap, replay and calendar PASS');
   } finally {
     await client.close();
   }
