@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import sharp from 'sharp';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+
+const temp=await fs.mkdtemp(path.join(os.tmpdir(),'publikator-owner-mcp-'));
+const reservation=net.createServer();await new Promise(r=>reservation.listen(0,'127.0.0.1',r));const port=reservation.address().port;await new Promise(r=>reservation.close(r));
+const origin='http://127.0.0.1:'+port;
+process.env.NODE_ENV='test';process.env.DATA_DIR=temp;delete process.env.ADMIN_PASSWORD;process.env.APP_MASTER_KEY='owner-mcp-chat-test-master-key-20261104-very-long';process.env.PUBLIC_BASE_URL=origin;
+const {db,migrate,id,nowIso}=await import('../dist/db.js');
+const {createAdminSetupGrant,createOrRecoverAdmin}=await import('../dist/admin-auth.js');
+const {encryptJson}=await import('../dist/crypto.js');
+const {buildApp}=await import('../dist/app.js');
+const {safeOutput}=await import('../dist/owner-automation.js');
+migrate();
+const session=createOrRecoverAdmin('INITIAL',createAdminSetupGrant('INITIAL'),'owner','owner-chat-fixture-2026-safe','owner-chat-fixture-2026-safe');
+const headers={host:new URL(origin).host,origin,cookie:'publikator_session='+session};
+const projectId=db.prepare('SELECT id FROM projects LIMIT 1').get().id;
+const accountIds=[id('acc'),id('acc')];
+for(const accountId of accountIds)db.prepare("INSERT INTO social_accounts(id,platform,name,credentials_encrypted,enabled,created_at,updated_at) VALUES(?,'telegram',?, ?,1,?,?)").run(accountId,accountId,encryptJson({botToken:'synthetic-bot-secret-not-for-models',chatId:'@fixture'}),nowIso(),nowIso());
+db.prepare('INSERT OR IGNORE INTO project_default_targets(project_id,account_id,created_at) VALUES(?,?,?)').run(projectId,accountIds[0],nowIso());
+import {chromium} from 'playwright-core';
+const {editorial,calendarTime,mediaIntent}=await import('../dist/owner-ai-editorial.js');
+db.prepare("UPDATE social_accounts SET name='Техно' WHERE id=?").run(accountIds[0]);
+let chrome;
+const fake=http.createServer(async(req,res)=>{
+  let input='';for await(const chunk of req)input+=chunk;
+  const body=JSON.parse(input);assert.ok(!body.tools);
+  res.setHeader('content-type','application/json');
+  res.end(JSON.stringify({message:{role:'assistant',content:JSON.stringify({title:'Полярное сияние',body:'Тестовый текст для календаря'})},done:true}));
+});
+await new Promise(r=>fake.listen(0,'127.0.0.1',r));const fakeUrl='http://127.0.0.1:'+fake.address().port;
+const app=await buildApp();await app.listen({host:'127.0.0.1',port});
+const client=new Client({name:'publikator-real-sdk-test',version:'1.0.0'});
+let passed=0;
+function check(name){passed++;console.log('PASS '+name);}
+async function browser(method,url,body,overrides={}){return app.inject({method,url,headers:{...headers,...overrides},...(body===undefined?{}:{payload:body})});}
+async function call(name,args){const r=await client.callTool({name,arguments:args});return r.structuredContent||JSON.parse(r.content[0].text);}
+async function waitRun(runId){for(let i=0;i<160;i++){const r=(await browser('GET','/api/assistant/runs/'+runId)).json();if(r.status!=='RUNNING')return r;await new Promise(r=>setTimeout(r,50));}throw new Error('Run timeout');}
+try{
+  const created=(await browser('POST','/api/assistant/keys',{name:'AI',confirmOwnerAdmin:true,allowAiCosts:true,days:1})).json();
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{authorization:'Bearer '+created.token}}}));
+  const names=(await client.listTools()).tools.map(t=>t.name);
+  for(const name of ['publikator_prepare_publication','publikator_ai_models','publikator_web_search'])assert.ok(names.includes(name),name);
+  const connection=(await browser('POST','/api/assistant/connections',{provider:'ollama',name:'Synthetic local model',baseUrl:fakeUrl,model:'test-tool-model',apiKey:'model-key-canary-plain-must-not-leak'})).json();assert.ok(connection.id,JSON.stringify(connection));
+  const input={connectionId:connection.id,message:'Создай пост для Техно завтра в 15:10',confirmCosts:true,idempotencyKey:'test-1'};
+  const createdDraft=await call('publikator_prepare_publication',input);
+  assert.ok(createdDraft.scheduled,JSON.stringify(createdDraft));
+  assert.equal((await call('publikator_prepare_publication',input)).postId,createdDraft.postId);
+  const old=(await browser('POST','/api/assistant/keys',{name:'ordinary',confirmOwnerAdmin:true})).json();
+  const regular=new Client({name:'ordinary',version:'1'});
+  await regular.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{authorization:'Bearer '+old.token}}}));
+  assert.ok(!(await regular.listTools()).tools.some(t=>t.name==='publikator_prepare_publication'));
+  await regular.close();
+  assert.throws(()=>calendarTime('На 31.02.2099 в 10:00'));
+  assert.throws(()=>calendarTime('Поставь в календарь в 12:00'));
+  assert.equal(calendarTime('завтра в 07:30',Date.parse('2026-12-13T23:00:00Z')).iso,'2026-12-15T04:30:00.000Z');
+  assert.equal(mediaIntent('пост без картинки').image,false);
+  const jpg=await sharp({create:{width:720,height:720,channels:3,background:'#3455ef'}}).jpeg().toBuffer();
+  const actor={kind:'session',ownerId:'owner',actorId:'owner:owner',session};
+  const run=(a,name,args)=>call(name,args);
+  const services={
+    catalog:async()=>({models:[{connectionId:'test',revision:1,kind:'image',model:'tongyi-mai/z-image',description:'Эскиз'}]}),
+    search:async()=>({results:[{url:'https://example.org/',title:'Сияние',content:'Факт'}],unresponsive_engines:[]}),
+    complete:async(c,messages)=>({content:JSON.stringify(messages[0].content.includes('Извлеки')?{query:'полярное сияние'}:{title:'Сияние',body:'Тест',imagePrompt:'Aurora'})}),
+    studio:async(owner,opts)=>{assert.equal(opts.model,'tongyi-mai/z-image');return {type:'image',data:jpg.toString('base64'),mime:'image/jpeg'};}
+  };
+  await assert.rejects(editorial(actor,{...input,idempotencyKey:'ambiguous',message:'Сделай пост для Telegram завтра в 10:00'},run,undefined,undefined,services),/Уточните канал/);
+  const media=await editorial(actor,{...input,idempotencyKey:'test-2',message:'Найди в интернете полярное сияние, создай пост с картинкой для Техно завтра в 15:10'},run,undefined,undefined,services);
+  assert.ok(media.scheduled&&media.attached,JSON.stringify(media));
+  assert.equal((await browser('GET','/api/assistant/generated/'+media.media[0].id)).statusCode,200);
+  assert.equal((await app.inject('/api/assistant/generated/'+media.media[0].id)).statusCode,401);
+  assert.equal(db.prepare('SELECT count(*) n FROM media WHERE post_id=?').get(media.postId).n,1);
+  assert.equal(db.prepare('SELECT account_id FROM post_targets WHERE post_id=? AND enabled=1').get(media.postId).account_id,accountIds[0]);
+  const thread=(await browser('POST','/api/assistant/threads',{})).json();
+  assert.equal((await browser('POST','/api/assistant/runs',{threadId:thread.id,connectionId:connection.id,message:input.message,editorial:{confirmCosts:true},idempotencyKey:'deny',allowWrites:false})).statusCode,403);
+  chrome=await chromium.launch({channel:'chrome',headless:true});
+  const page=await chrome.newPage({viewport:{width:390,height:844}});
+  await page.context().addCookies([{name:'publikator_session',value:session,url:origin}]);
+  await page.goto(origin+'/assistant.html');
+  await page.waitForFunction(()=>document.querySelector('#connection-select')?.value);
+  await page.locator('#message-input').fill(input.message);
+  await page.locator('#editorial-info').waitFor();
+  await page.locator('#message-input').press('Enter');
+  await page.locator('#messages').getByText(/В календаре на/).waitFor({timeout:9000});
+  assert.equal(db.prepare("SELECT count(*) n FROM posts WHERE status='DRAFT' AND schedule_mode='AT'").get().n,3);
+  assert.equal(db.prepare("SELECT count(*) n FROM posts WHERE status!='DRAFT'").get().n,0);
+  console.log('Editorial browser, SDK, media, calendar PASS');
+}finally{
+  await chrome?.close();
+  await client.close().catch(()=>{});await app.close();fake.closeAllConnections();await new Promise(r=>fake.close(r));db.close();await fs.rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}

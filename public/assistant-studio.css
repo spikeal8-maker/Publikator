@@ -40,3 +40,8 @@
 #media-choices label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:12px 0}
 #media-choices select{max-width:100%;width:100%;min-width:0;text-overflow:ellipsis}
 .media-jump{margin:0 0 10px;white-space:normal}
+
+#editorial-info{margin:0 0 8px;padding:8px 10px;background:#edf3ff;color:#21438b;border-radius:10px;font-size:13px;line-height:1.45}
+.generated-media{display:block;width:min(100%,360px);height:auto;margin:12px 0 6px;border-radius:12px}
+audio.generated-media{height:48px}
+.generated-link{display:block;margin-bottom:12px;font-size:14px}

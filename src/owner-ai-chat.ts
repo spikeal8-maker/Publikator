@@ -1,3 +1,4 @@
+import {editorial} from './owner-ai-editorial.js';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { db, id, nowIso } from './db.js';
@@ -59,7 +60,7 @@ export function recoverInterruptedAiRuns():void {
   db.prepare("UPDATE owner_ai_runs SET status='INTERRUPTED',current_operation=NULL,updated_at=? WHERE status='RUNNING'").run(nowIso());
 }
 function toolFunctions(registry:Registry,allowWrites:boolean):any[] {
-  return registry.tools.filter(t=>(allowWrites||t.readOnly)&&!['publikator_upload_small_media','publikator_begin_media_upload','publikator_append_media_chunk','publikator_finalize_media_upload'].includes(t.name)).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:z.toJSONSchema(t.schema,{target:'draft-7'})}}));
+  return registry.tools.filter(t=>(allowWrites||t.readOnly)&&!['publikator_prepare_publication','publikator_upload_small_media','publikator_begin_media_upload','publikator_append_media_chunk','publikator_finalize_media_upload'].includes(t.name)).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:z.toJSONSchema(t.schema,{target:'draft-7'})}}));
 }
 function cleanMessages(messages:any[]):any[] {
   let start=0;
@@ -72,7 +73,8 @@ function cleanMessages(messages:any[]):any[] {
   for(let i=0;i<out.length;i++){
     const message=out[i];
     if(message.role==='tool')continue;
-    complete.push(message);
+    const {generated,...plain}=message;
+    complete.push(plain);
     if(message.role==='assistant'&&message.tool_calls?.length){
       const answers=new Map<string,any>();let j=i+1;
       for(;j<out.length&&out[j].role==='tool';j++)answers.set(out[j].tool_call_id,out[j]);
@@ -97,7 +99,10 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
   const requestKey=boundedString(b.idempotencyKey,'idempotencyKey');
   if(!/^[A-Za-z0-9._:-]+$/.test(requestKey)) throw new OwnerAutomationError('INVALID_REQUEST_KEY','Некорректный ключ запроса.');
   const requestedWrites=b.allowWrites===true;
-  const hash=digest(canonicalJson({threadId,connectionId,message,allowWrites:requestedWrites}));
+  const taskOptions=b.editorial===undefined?undefined:objectValue(b.editorial);
+  if(taskOptions&&(!requestedWrites||getAiConnection(actor.ownerId,connectionId).access_mode!=='OWNER_TOOLS'))
+    throw new OwnerAutomationError('READ_ONLY','Для автозадачи выберите модель с доступом к действиям и включите «Разрешить действия».',403);
+  const hash=digest(canonicalJson({threadId,connectionId,message,allowWrites:requestedWrites,...(taskOptions?{taskOptions}:{})}));
   const old=db.prepare('SELECT id,request_hash FROM owner_ai_runs WHERE owner_id=? AND request_key_hash=?').get(actor.ownerId,digest(requestKey)) as any;
   if(old){if(old.request_hash!==hash)throw new OwnerAutomationError('IDEMPOTENCY_CONFLICT','Этот запрос уже использован с другими параметрами.',409);return getAiRun(actor.ownerId,old.id);}
   if(db.prepare("SELECT id FROM owner_ai_runs WHERE thread_id=? AND status='RUNNING'").get(threadId)) throw new OwnerAutomationError('THREAD_BUSY','Предыдущий запрос ещё выполняется.',409);
@@ -109,12 +114,20 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
     db.prepare("UPDATE owner_ai_threads SET title=? WHERE id=? AND title='Новый диалог'").run(message.slice(0,80),threadId);
   }).immediate();
   const controller=new AbortController();running.set(runId,controller);
-  const timeout=setTimeout(()=>controller.abort(),240000);timeout.unref();
+  const timeout=setTimeout(()=>controller.abort(),taskOptions?360000:240000);timeout.unref();
   const task = (async()=>{
     const outputs:any[]=[];let calls=0;
     try {
       const c=getAiConnection(actor.ownerId,connectionId);
       const allowWrites=requestedWrites && c.access_mode==='OWNER_TOOLS';
+      if(taskOptions){
+        const result=await editorial(actor,{...taskOptions,message,connectionId,idempotencyKey:runId},registry.execute,controller.signal,
+          stage=>{db.prepare("UPDATE owner_ai_runs SET current_operation=?,updated_at=? WHERE id=? AND status='RUNNING'").run(stage,nowIso(),runId);});
+        const data={text:result.text,actions:[{tool:'publikator_prepare_publication',result}]};
+        appendMessage(threadId,{role:'assistant',content:result.text,generated:result.media});
+        db.prepare("UPDATE owner_ai_runs SET status='COMPLETED',current_operation=NULL,result_encrypted=?,updated_at=? WHERE id=? AND status='RUNNING'").run(encryptJson(data),nowIso(),runId);
+        return;
+      }
       const tools=toolFunctions(registry,allowWrites);
       const advertisedTools=new Set(tools.map((tool) => tool.function.name));
       const assertUnchangedConnection=()=>{

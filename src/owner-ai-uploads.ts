@@ -10,9 +10,9 @@ import { assertOwnerActor, boundedString, OwnerAutomationError, withOwnerReceipt
 
 const ROOT=path.join(config.dataDir,'.owner-ai-uploads');
 const LIMIT=512*1024*1024;
-export async function stageOwnerUpload(actor:OwnerActor,filename:string,mime:string,stream:Readable):Promise<any> {
+export async function stageOwnerUpload(actor:OwnerActor,filename:string,mime:string,stream:Readable,generated=false):Promise<any> {
   assertOwnerActor(actor);
-  if(!/^image\/(?:jpeg|png|webp|gif)$/.test(mime)&&mime!=='video/mp4') {stream.resume();throw new OwnerAutomationError('UNSUPPORTED_MEDIA','Допускаются JPEG, PNG, WebP, GIF и MP4.',400);}
+  if(!/^image\/(?:jpeg|png|webp|gif)$/.test(mime)&&mime!=='video/mp4'&&!(generated&&mime==='audio/mpeg')) {stream.resume();throw new OwnerAutomationError('UNSUPPORTED_MEDIA','Допускаются JPEG, PNG, WebP, GIF и MP4.',400);}
   const name=path.basename(filename.replace(/\\/g,'/')).replace(/[\u0000-\u001f]/g,'').slice(0,180)||'upload';
   const usage=(db.prepare("SELECT COALESCE(SUM(size_bytes),0) AS n FROM owner_ai_uploads WHERE owner_id=? AND expires_at>? AND state!='ABORTED'").get(actor.ownerId,nowIso()) as any).n;
   if(usage>=1024*1024*1024){stream.resume();throw new OwnerAutomationError('UPLOAD_QUOTA','Лимит временных вложений — 1 ГБ. Дождитесь удаления старых файлов.',413);}
@@ -39,6 +39,7 @@ export async function attachOwnerUpload(actor:OwnerActor,args:any):Promise<any> 
     const file=db.prepare("SELECT * FROM owner_ai_uploads WHERE id=? AND owner_id=? AND expires_at>? AND state='READY'").get(uploadId,actor.ownerId,nowIso()) as any;
     if(!file)return {status:404,data:{error:'Вложение не найдено или срок хранения истёк.'}};
     if(!/^aiup_[A-Za-z0-9-]+$/.test(file.id))throw new OwnerAutomationError('INVALID_UPLOAD','Некорректный идентификатор вложения.');
+    if(file.mime_type==='audio/mpeg')return {status:422,data:{error:'Озвучка доступна только для скачивания в чате.'}};
     const location=path.join(ROOT,file.id);
     const stat=await fs.promises.stat(location);
     if(stat.size!==file.size_bytes)return {status:409,data:{error:'Размер вложения изменился. Загрузите файл заново.'}};
@@ -115,4 +116,12 @@ export async function abortOwnerUpload(actor:OwnerActor,args:any):Promise<any>{
     db.prepare("UPDATE owner_ai_uploads SET state='ABORTED' WHERE id=?").run(row.id);
     await fs.promises.rm(path.join(ROOT,row.id),{force:true});return {status:200,data:{uploadId:row.id,state:'ABORTED'}};
   });
+}
+
+export function generatedFile(actor:OwnerActor,uploadId:string){
+  assertOwnerActor(actor);
+  if(!/^aiup_[A-Za-z0-9-]+$/.test(uploadId))return null;
+  const row=db.prepare("SELECT mime_type FROM owner_ai_uploads WHERE id=? AND owner_id=? AND state='READY' AND expires_at>?").get(uploadId,actor.ownerId,nowIso()) as any;
+  if(!row||!['image/jpeg','audio/mpeg'].includes(row.mime_type))return null;
+  return {mime:row.mime_type,stream:fs.createReadStream(path.join(ROOT,uploadId))};
 }
