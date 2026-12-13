@@ -1,3 +1,4 @@
+import {portraitState,removePortrait,savePortrait,dictate} from '../owner-ai-portrait.js';
 import {taskSettings,setTaskSettings} from './chatgpt-editorial.js';
 import {assembleFilm,awaitFilm} from '../owner-ai-film.js';
 import {mediaCatalog} from '../owner-ai-catalog.js';
@@ -41,6 +42,36 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
       if(!data)return reply.code(404).send({error:{message:'Срок хранения файла истёк.'}});
       return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff')
         .header('Cross-Origin-Resource-Policy','same-origin').type(data.mime).send(data.stream);
+    }catch(e){return fail(reply,e);}
+  });
+  app.get('/api/assistant/portrait',async(req,reply)=>{
+    try{return reply.header('Cache-Control','private, no-store').send(portraitState(owner(req)));}catch(e){return fail(reply,e);}
+  });
+  const revision=(req:FastifyRequest)=>String(req.headers['x-portrait-revision']||'');
+  async function single(req:FastifyRequest,limit:number){
+    const part=await req.file({limits:{fileSize:limit,files:1,parts:2}});
+    if(!part)throw new OwnerAutomationError('FILE_REQUIRED','Выберите файл.');
+    const bytes=await part.toBuffer().catch(()=>{throw new OwnerAutomationError('LARGE','Файл слишком большой.',413);});
+    if(part.file.truncated)throw new OwnerAutomationError('LARGE','Файл слишком большой.',413);
+    return {mime:part.mimetype,bytes};
+  }
+  app.put('/api/assistant/portrait',{bodyLimit:9*1024*1024},async(req,reply)=>{
+    try{
+      const a=owner(req,true);
+      reply.header('Cache-Control','private, no-store');
+      return await savePortrait(a,revision(req),(await single(req,8*1024*1024)).bytes);
+    }catch(e){return fail(reply,e);}
+  });
+  app.delete('/api/assistant/portrait',async(req,reply)=>{
+    try{return removePortrait(owner(req,true),revision(req));}catch(e){return fail(reply,e);}
+  });
+  app.post('/api/assistant/dictate',{bodyLimit:5*1024*1024},async(req,reply)=>{
+    try{
+      const a=owner(req,true);
+      if(req.headers['x-dictate-consent']!=='polza')throw new OwnerAutomationError('CONSENT','Подтвердите отправку записи в Polza AI.',403);
+      const {mime,bytes}=await single(req,4*1024*1024);
+      reply.header('Cache-Control','private, no-store');
+      return await dictate(a,mime,bytes);
     }catch(e){return fail(reply,e);}
   });
   app.get('/api/assistant/chatgpt-tasks',async(req,reply)=>{
