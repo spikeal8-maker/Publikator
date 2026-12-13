@@ -95,7 +95,11 @@ try {
   assert.ok(await page.locator('#studio').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   await page.getByLabel('Текст для публикации').fill('Новый пост');
   const [editor]=await Promise.all([page.context().waitForEvent('page',{timeout:14000}),page.getByText('Картинку в публикацию',{exact:true}).click()]);
-  await editor.locator('#qc-images img').waitFor({timeout:16000});
+  try{await editor.locator('#qc-images img').waitFor({timeout:16000});}
+  catch(error){
+    console.log('Handoff state',await field('state').innerText(),await editor.evaluate(()=>[location.pathname,Boolean(location.hash),document.querySelector('#qc-status')?.textContent,document.querySelector('.qc-loading')?.textContent]));
+    throw error;
+  }
   assert.equal(await editor.locator('#qc-text').innerText(),'Новый пост');
   assert.equal(await editor.locator('[name=qc-account]:checked').count(),0);
   assert.equal(db.prepare('SELECT count(*) n FROM posts').get().n,0);

@@ -114,10 +114,13 @@ async function refreshAuthState() {
   return response.json();
 }
 
+// Capture the fragment before the router normalizes the current history entry.
+let assistantHandoff = /^#ai-post-([a-f0-9-]{36})$/.exec(location.hash);
 async function enterDashboard() {
   showApp();
   await loadProjects();
-  const handoff = /^#ai-post-([a-f0-9-]{36})$/.exec(location.hash);
+  const handoff=assistantHandoff;
+  assistantHandoff=null;
   if(handoff && location.pathname==='/content'){
     history.replaceState(null,'',location.pathname);
     const channel=new BroadcastChannel('publikator-post-'+handoff[1]);
