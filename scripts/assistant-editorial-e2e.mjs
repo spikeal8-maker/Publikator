@@ -79,10 +79,16 @@ try{
   assert.equal(db.prepare('SELECT account_id FROM post_targets WHERE post_id=? AND enabled=1').get(media.postId).account_id,accountIds[0]);
   const {execFileSync}=await import('node:child_process');
   const sound=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=300:duration=1','-f','mp3','pipe:1']);
-  const voice=await editorial(actor,{...input,idempotencyKey:'test-3',message:'Озвучь пост для Техно завтра в 15:10'},run,undefined,undefined,{
+  const quoted='Проверьте текст перед отправкой. Найди видео для Telegram завтра в 09:00.';
+  assert.equal(calendarTime('Озвучь «'+quoted+'»'),null);
+  assert.deepEqual(mediaIntent('Озвучь "'+quoted+'"'),{speech:true,image:false,video:false});
+  let spoken='';
+  const voice=await editorial(actor,{...input,idempotencyKey:'test-3',message:'Сделай пост для Техно завтра в 15:10. Озвучь только фразу «'+quoted+'»'},run,undefined,undefined,{
     ...services,catalog:async()=>({models:[{connectionId:'test',revision:1,kind:'speech',model:'microsoft/mai-voice-2-flash',description:'Голос'}]}),
-    studio:async()=>({type:'speech',mime:'audio/mpeg',data:sound.toString('base64')})
+    search:async()=>assert.fail('quoted narration triggered search'),
+    studio:async(_,args)=>{spoken=args.prompt;return {type:'speech',mime:'audio/mpeg',data:sound.toString('base64')}}
   });
+  assert.equal(spoken,quoted);
   assert.ok(voice.scheduled&&voice.attached,JSON.stringify(voice));
   assert.equal(db.prepare("SELECT count(*) n FROM media WHERE post_id=? AND mime_type='video/mp4' AND audio_codec='aac'").get(voice.postId).n,1);
   const thread=(await browser('POST','/api/assistant/threads',{})).json();

@@ -610,6 +610,18 @@ try {
     assert.throws(()=>db.prepare("UPDATE posts SET schedule_mode='AT' WHERE id=?").run(status.postId),/AGENT_OWNER_CONSENT_REQUIRED/);
     assert.equal((await set({...settings,mode:'unlimited'})).statusCode,200);
     assert.equal(taskSettings().mode,'unlimited');
+    const interrupted={...task,idempotencyKey:'test-interrupted'};
+    let attempts=0;
+    queueTask(who,interrupted,async(_owner,_input,_signal,step)=>{
+      attempts++;step('Ожидаю видео · privateJob');throw Error('privateError');
+    });
+    await new Promise(resolve=>setImmediate(resolve));
+    const failed=JSON.parse((await submit(interrupted)).content[0].text);
+    assert.equal(failed.phase,'RECOVERY_NEEDED');
+    assert.equal(failed.stage,'Ожидаю видео');
+    assert.equal(failed.postId,null);
+    assert.doesNotMatch(JSON.stringify(failed),/private/);
+    assert.equal(attempts,1);
     assert.equal((await set({...settings,mode:'off'})).statusCode,200);
     assert.equal((await submit({...task,idempotencyKey:'off'})).isError,true);
     console.log('AI-MCP scoped task, payment gate, daily cap, replay and calendar PASS');

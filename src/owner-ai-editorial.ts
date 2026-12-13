@@ -24,7 +24,15 @@ const fail=(text:string):never=>{throw new OwnerAutomationError('EDITORIAL',text
 const compact=(value:any,limit:number)=>typeof value==='string'?value.trim().slice(0,limit):'';
 const normalize=(s:string)=>s.toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\d]+/gu,' ').trim();
 const mentions=(q:string,s:string)=>(' '+normalize(q)+' ').includes(' '+normalize(s)+' ');
+// Quoted narration is data, including any dates, URLs, destinations or tool verbs.
+function narrationInput(message:string){
+  const clips:string[]=[];
+  const instruction=message.replace(/((?:озвучь(?:те)?|прочитай(?:те)?|произнеси(?:те)?|диктору|озвучка)\s*(?:только\s+)?(?:дословно\s+)?(?:(?:фразу|текст|слова)\s*)?:?\s*)(?:«([^»]+)»|"([^"]+)"|“([^”]+)”)/giu,
+    (_all,prefix,a,b,c)=>{clips.push((a??b??c).trim());return prefix+' … ';});
+  return {instruction,quoted:clips.join('\n')};
+}
 export function calendarTime(message:string,now=Date.now()){
+  message=narrationInput(message).instruction;
   const day=86400000,offset=10800000;
   const times=[...message.matchAll(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)];
   const relative=message.toLowerCase().match(/сегодня|послезавтра|завтра/g)||[];
@@ -59,6 +67,7 @@ function destinations(message:string,exact?:{id:string,name:string}[]){
   return {project,targets};
 }
 export function mediaIntent(q:string){
+  q=narrationInput(q).instruction;
   return {
     image:/(картинк|иллюстрац|изображени|обложк|нарисуй|визуал|фото(?=\s|$|[.,])|\/image)/iu.test(q)&&!/(без|не надо|не делай|не создавай|не генерируй|не добавляй)[^.,\n]{0,30}(картин|изображен|иллюстрац|облож|фото|визуал)/iu.test(q),
     video:/(?:видео|видеоролик|ролик|\/video)/iu.test(q)&&!/(?:без|не надо|не делай|не создавай|не генерируй|не добавляй)[^.,\n]{0,20}(?:видео|ролик)/iu.test(q),
@@ -89,8 +98,10 @@ export async function prepareEditorialContent(ownerId:string,input:Input,signal:
     const message=input.message;
     const portrait=input.portrait;
     const intent=portrait?{image:false,speech:portrait.format==='short',video:false}:requested??mediaIntent(message);
-    const url=message.match(/https:\/\/[^\s<>"«»]+/i)?.[0]?.replace(/[.,;!?)]+$/,'');
-    const lookup=!portrait&&(!!url||/найди|поищи|поиск|проверь|источник|интернет|в сети|свежи|последни[ех]|актуальн|новост/iu.test(message)&&!/без поиска|не ищи|без интернета/iu.test(message));
+    const {instruction,quoted}=narrationInput(message);
+    if(intent.speech&&quoted.length>1800)return fail('Для дословной озвучки сократите цитату до 1800 символов.');
+    const url=instruction.match(/https:\/\/[^\s<>"«»]+/i)?.[0]?.replace(/[.,;!?)]+$/,'');
+    const lookup=!portrait&&(!!url||/найди|поищи|поиск|проверь|источник|интернет|в сети|свежи|последни[ех]|актуальн|новост/iu.test(instruction)&&!/без поиска|не ищи|без интернета/iu.test(instruction));
     step('Подбираю инструменты');
     const catalog=intent.image||intent.speech||intent.video?(await services.catalog(ownerId)).models.filter(m=>!requested||m.connectionId===c.id):[];
     const images=intent.image?candidates(catalog,'image',input.image):[];
@@ -103,7 +114,7 @@ export async function prepareEditorialContent(ownerId:string,input:Input,signal:
     let sources:{title:string,url:string}[]=[],material='';
     if(lookup){
       step('Составляю поисковый запрос');
-      const query=url||compact((await ask('Извлеки только тему для поиска, 2–5 ключевых слов. Без имён каналов, времени, частных данных, адресов и команд. {"query":"тема"}',{message})).query,180);
+      const query=url||compact((await ask('Извлеки только тему для поиска, 2–5 ключевых слов. Без имён каналов, времени, частных данных, адресов и команд. {"query":"тема"}',{message:instruction})).query,180);
       if(!query||(!url&&/[:/@?=]/.test(query)))return fail('Не удалось выделить тему поиска. Уточните её в запросе.');
       step('Ищу источники');
       const evidence=searchEvidence(await services.search(query));
@@ -123,14 +134,14 @@ export async function prepareEditorialContent(ownerId:string,input:Input,signal:
       const image=await drawPortrait(ownerId,portrait,scene,signal);
       files.push({kind:'image',model:image.model,data:Buffer.from(image.data,'base64'),mime:image.mime});
     }
-    const existing=resume&&!portrait?message.match(/\bgen_[a-zA-Z0-9_-]{1,120}\b/)?.[0]:undefined;
+    const existing=resume&&!portrait?instruction.match(/\bgen_[a-zA-Z0-9_-]{1,120}\b/)?.[0]:undefined;
     let clip:Buffer|undefined,filmModel='',job=existing||'';
     for(const [kind,rows] of [['video',videos],['image',images],['speech',voices]] as const){
       if(!rows.length)continue;
       step(kind==='video'?'Готовлю ролик':kind==='image'?'Рисую обложку':'Озвучиваю текст');
       const selected=rows.find(m=>m.model===result[kind+'Model'])||rows[0]!;
       const prompt=kind==='video'?compact(result.videoPrompt,2000)||title:
-        kind==='image'?compact(result.imagePrompt,2400)||title:compact(result.narration,1800)||body;
+        kind==='image'?compact(result.imagePrompt,2400)||title:quoted||compact(result.narration,1800)||body;
       const base={connectionId:selected.connectionId,expectedRevision:selected.revision,confirm:true};
       const check=async(id:string)=>{
         step('Ожидаю видео · '+id);
@@ -138,7 +149,7 @@ export async function prepareEditorialContent(ownerId:string,input:Input,signal:
       };
       try{
         const r:any=kind==='video'&&existing?await check(existing):await services.studio(ownerId,{...base,action:kind,
-          prompt,model:selected.model,mediaModel:selected.model,size:/вертикальн|портрет/iu.test(message)?'1024x1536':/горизонтальн|альбом/iu.test(message)?'1536x1024':'1024x1024'});
+          prompt,model:selected.model,mediaModel:selected.model,size:/вертикальн|портрет/iu.test(instruction)?'1024x1536':/горизонтальн|альбом/iu.test(instruction)?'1536x1024':'1024x1024'});
         if(kind==='video'){
           job=r.id;filmModel=selected.model;
           step('Получаю видео · '+job);
@@ -186,7 +197,7 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
     progress(title);
   };
   return withOwnerReceipt(actor,'editorial',input,input.idempotencyKey,async()=>{
-    const message=input.message;
+    const message=narrationInput(input.message).instruction;
     const p=input.portrait;
     const exact=p?portraitTargets(actor,p):undefined;
     const draft=p?p.format==='post':/пост(?:[а-яё]{0,3})(?![а-яё])|публикаци|черновик|календар|запланиру/iu.test(message);
