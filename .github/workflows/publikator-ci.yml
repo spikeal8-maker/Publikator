@@ -89,6 +89,8 @@ jobs:
         run: node scripts/web-search-body-e2e.mjs
       - name: AI-LOCAL dedicated search and verified ComfyUI outputs
         run: node scripts/assistant-local-tools-e2e.mjs
+      - name: CHAT-RELIABLE favorite models and recovery from local outages
+        run: node scripts/assistant-favorites-e2e.mjs
       - name: AI-PORTRAIT private photo and voice clarification
         run: node scripts/assistant-portrait-e2e.mjs
       - name: AI-VIDEO narrated MP4 and asynchronous provider job

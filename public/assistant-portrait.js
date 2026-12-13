@@ -189,6 +189,7 @@ export function createPortrait({api,toast,submit,hasAttachments}){
     catch(error){field('error').textContent=error.message;}
     finally{submitting=false;render();}
   };
-  action('Голос',()=>mic(input));action('Моё фото',open);
+  by('dictate-message').onclick=()=>mic(input);
+  action('Моё фото',open);
   return {open};
 }

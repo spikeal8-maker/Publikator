@@ -1,0 +1,50 @@
+.workspace-chat .chat-head{gap:10px;padding:12px 22px 8px;border-bottom:0}
+.workspace-chat .chat-head h1{flex:1;min-width:0}
+.workspace-chat .chat-head .model-select{display:block;width:min(410px,50%);max-width:50%;min-width:0}
+.workspace-chat .chat-head .model-select>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#connection-select,#favorites-open{height:36px;border-radius:9px;font-size:13px;font-weight:600;background:#f4f7fc;color:#213e75;border:1px solid #dfe6f3;padding:6px 10px}
+#connection-select{width:100%;text-overflow:ellipsis}
+#favorites-open{white-space:nowrap;flex-shrink:0}
+.quick-models{display:flex;align-items:center;gap:14px;padding:0 22px 10px;border-bottom:1px solid #e5eaf2}
+.quick-models label{display:flex;align-items:center;gap:5px;font-weight:550;font-size:12px;color:#51627a;min-width:0;max-width:32%}
+.quick-models select{min-width:0;max-width:210px;height:32px;text-overflow:ellipsis;font-size:12px;background:#fff;border:1px solid #d9e2f0;padding:4px 6px;border-radius:8px;color:#1c3e75;width:auto}
+#model-warning{font-size:13px;background:#fff7e2;color:#684412;padding:7px 22px;line-height:1.55}
+#model-warning button{font-size:13px;padding:4px 10px}
+#favorites-settings{margin:0 8px 10px 0}
+#favorites{width:min(590px,calc(100% - 24px))}
+#favorites .dialog-body{display:flex;flex-direction:column;gap:10px;overflow:hidden;max-height:calc(90dvh - 70px)}
+#favorites p{font-size:14px;color:#445975;line-height:1.4;margin:0}
+#favorites-kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#f1f4fa;border-radius:10px;padding:4px}
+#favorites-kinds button{padding:9px 5px;font-size:13px;background:none;border-color:transparent}
+#favorites-kinds [aria-pressed=true]{color:#193d91;background:white;box-shadow:0 1px 5px #21376120;font-weight:650}
+#favorites-status{color:#486080;font-size:13px}
+#favorites-provider,#favorites-filter{border:1px solid #c9d5e7;padding:9px 12px;border-radius:9px;font-size:14px;width:100%;color:#16325c;background:white}
+#favorites-provider[hidden]{display:none}
+#favorites-list{min-height:0;max-height:42dvh;overflow-y:auto;overscroll-behavior:contain}
+#favorites-list>div,.favorites-footer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid #e2e8f2;padding:10px 2px}
+#favorites-list label{display:flex;align-items:center;gap:12px;font-weight:600;min-width:0;cursor:pointer;flex:1}
+#favorites-list span{overflow-wrap:anywhere;line-height:1.4;font-size:14px}
+#favorites-list small{display:block;font-weight:400;color:#59708b;font-size:12px;margin-top:3px}
+#favorites-list input{width:18px;height:18px;flex-shrink:0;accent-color:#345dcd}
+#favorites-list button,.favorites-footer button{font-size:13px}
+#favorites-list button:disabled{color:#216e64;background:#e6f7f1;border-color:#e6f7f1;opacity:1;cursor:default}
+.favorites-footer{padding:10px 0 0}
+#dictate-message{display:inline-flex;gap:5px;align-items:center;justify-content:center;min-height:39px;background:#edf3ff;color:#254d9f;font-weight:600;border:1px solid #d6e1fa}
+#dictate-message:hover,#favorites-open:hover{background:#e2ebff}
+.workspace-chat .composer .hint{display:none}
+.workspace-chat .composer .send-actions{gap:7px}
+@media(max-width:740px){
+ .workspace-chat .chat-head{padding:9px 12px 6px;gap:6px}
+ .workspace-chat .chat-head h1{display:none}
+ .workspace-chat .chat-head .model-select{flex:1;max-width:none}
+ .quick-models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 12px 7px}
+ .quick-models label{display:grid;gap:2px;max-width:none;font-size:11px}
+ .quick-models select{max-width:100%;width:100%;height:28px;padding:2px}
+ #model-warning{padding:6px 12px;font-size:12px}
+ #favorites .dialog-body{padding:12px;gap:8px}
+ #favorites-kinds button{font-size:12px;padding:7px 1px}
+ .workspace-chat .composer .composer-options,.workspace-chat .composer .send-actions{width:100%;justify-content:space-between}
+ #dictate-message,#send-message{font-size:14px;padding:8px 12px;flex:1}
+ #studio-actions{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .workspace-chat .composer textarea{height:64px;min-height:54px}
+}

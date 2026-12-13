@@ -199,6 +199,10 @@ export async function aiRequest(connection: AiConnection, suffix: string, body?:
       body: body === undefined ? undefined : JSON.stringify(body), signal: abort, headersTimeout:ms, bodyTimeout:ms });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.body.dump();
+      if(local&&(response.statusCode===502||response.statusCode===503||response.statusCode===504)){
+        const label=connection.provider==='ollama'?'Ollama':'llama.cpp';
+        throw new OwnerAutomationError('LOCAL_OFFLINE',label+' сейчас недоступна (HTTP '+response.statusCode+'). Проверьте связь с сервером модели или выберите другое подключение сверху. Запрос не повторялся.',502);
+      }
       throw new OwnerAutomationError('MODEL_HTTP_ERROR', `Провайдер вернул HTTP ${response.statusCode}. Проверьте ключ, модель, баланс и поддержку инструментов.`, 502);
     }
     const chunks: Buffer[] = []; let bytes = 0;
@@ -249,8 +253,25 @@ async function queryAvailableModels(connection: AiConnection): Promise<Discovere
   }
   return items;
 }
+const catalog=new Map<string,{until:number,models:string[]}>();
+const cacheId=(c:AiConnection)=>JSON.stringify([c.owner_id,c.id,c.revision]);
 export async function listAiModels(connection: AiConnection): Promise<string[]> {
-  return (await queryAvailableModels(connection)).map(m=>m.id);
+  const models=(await queryAvailableModels(connection)).map(m=>m.id);
+  if(catalog.size>=50)catalog.clear();
+  catalog.set(cacheId(connection),{until:Date.now()+180000,models});
+  return models;
+}
+
+// Chat selections belong to a single run. Never reconfigure the shared connection or its MCP grant.
+export async function chatConnection(owner:string,id:string,model?:string):Promise<AiConnection>{
+  const c=getAiConnection(owner,id);
+  if(!model||model===c.model)return c;
+  const entry=catalog.get(cacheId(c));
+  const models=entry&&entry.until>Date.now()?entry.models:await listAiModels(c);
+  if(!models.includes(model))throw new OwnerAutomationError('MODEL_MISSING','Этой модели больше нет в каталоге. Выберите другую в «Моделях».',409);
+  const current=getAiConnection(owner,id);
+  if(current.revision!==c.revision)throw new OwnerAutomationError('CONNECTION_CHANGED','Подключение изменилось. Выберите модель заново.',409);
+  return {...current,model,tool_verified:0};
 }
 export async function modelCompletion(connection: AiConnection, messages: any[], tools: any[], signal?: AbortSignal): Promise<any> {
   if (connection.provider === 'openai') {
