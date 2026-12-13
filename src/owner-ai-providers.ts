@@ -190,11 +190,13 @@ export async function aiRequest(connection: AiConnection, suffix: string, body?:
   const pinned = addresses[0]!;
   const dispatcher = new Agent({ connect: { lookup: ((_hostname: string, options: any, callback: any) => options?.all ? callback(null, [{address:pinned.address,family:pinned.family}]) : callback(null, pinned.address, pinned.family)) as any } });
   const key = decryptJson<any>(connection.credentials_encrypted).apiKey;
-  const abort = signal ? AbortSignal.any([signal,AbortSignal.timeout(90000)]) : AbortSignal.timeout(90000);
+  const media = ['/images/generations','/audio/speech','/media'].includes(suffix) || suffix.startsWith('/media/');
+  const ms = media ? 180000 : 90000;
+  const abort = signal ? AbortSignal.any([signal,AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
   try {
     const response = await request(url, { dispatcher, method: body === undefined ? 'GET' : 'POST', maxRedirections:0,
       headers: { accept:'application/json', ...(body === undefined ? {} : {'content-type':'application/json'}), ...(key ? { authorization:'Bearer '+key } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body), signal: abort, headersTimeout:90000, bodyTimeout:90000 });
+      body: body === undefined ? undefined : JSON.stringify(body), signal: abort, headersTimeout:ms, bodyTimeout:ms });
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.body.dump();
       throw new OwnerAutomationError('MODEL_HTTP_ERROR', `Провайдер вернул HTTP ${response.statusCode}. Проверьте ключ, модель, баланс и поддержку инструментов.`, 502);
@@ -203,8 +205,11 @@ export async function aiRequest(connection: AiConnection, suffix: string, body?:
     for await (const chunk of response.body) {
       const b = Buffer.from(chunk); bytes += b.length;
       const catalog = connection.base_url===POLZA_URL && suffix==='/models';
-      if (bytes > (catalog?12:2)*1024*1024) { response.body.destroy(); throw new OwnerAutomationError('MODEL_RESPONSE_TOO_LARGE','Ответ модели слишком большой.',502); }
+      if (bytes > (media?24:catalog?12:2)*1024*1024) { response.body.destroy(); throw new OwnerAutomationError('MODEL_RESPONSE_TOO_LARGE','Ответ модели слишком большой.',502); }
       chunks.push(b);
+    }
+    if (suffix === '/audio/speech' && /^audio\/mpeg\b/i.test(String(response.headers['content-type']))) {
+      return {audio:Buffer.concat(chunks).toString('base64')};
     }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
     catch { throw new OwnerAutomationError('MODEL_INVALID_JSON','Провайдер вернул не JSON.',502); }

@@ -1496,6 +1496,15 @@ export async function openQuickComposer(options = {}) {
       }
     });
     textReady=true;
+    if(options.assistantMaterial && !previous && !state.savedId && !text.value && !state.dirty){
+      const {text:copy,file}=options.assistantMaterial;
+      if(copy)richEditor.setDocument(plainTextToRichDocument(copy));
+      if(file)addFiles([file]);
+      markDirty();refreshPreview();
+      setStatus('Материал из чата. Проверьте вложения, выберите получателей и время.');
+    } else if(options.assistantMaterial) {
+      setStatus('В редакторе уже есть материал. Передача из чата отменена, чтобы сохранить вашу работу.',true);
+    }
     text.focus();
   } catch (error) {
     if (overlay.isConnected) {

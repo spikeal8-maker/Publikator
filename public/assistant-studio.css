@@ -1,0 +1,35 @@
+#studio-actions,.answer-tools,#studio .studio-tabs,#studio .studio-row{
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;
+}
+#studio-actions{margin:0 0 8px;gap:5px}
+#studio-actions button,.answer-tools button,#studio .studio-tabs button{
+  font-size:13px;font-weight:550;min-height:32px;border:1px solid #dfe5f4;
+  color:#274b97;background:#f6f8fe;padding:5px 10px;border-radius:9px;
+}
+#studio-actions button:hover,.answer-tools button:hover,#studio .studio-tabs button[aria-pressed=true]{
+  background:#e6eeff;color:#153eaa;border-color:#94b1ed;
+}
+.answer-tools{margin-top:12px;white-space:normal}
+#studio{max-width:760px;max-height:92dvh;overflow-y:auto}
+#studio [hidden]{display:none!important}
+#studio .studio-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:18px 22px 24px}
+#studio .studio-row{align-items:end;gap:10px}
+#studio .studio-row label,#studio [data-s=price]{flex:1 1 190px}
+#studio label{display:grid;min-width:0;gap:6px;color:#304669;font-size:13px;font-weight:600}
+#studio :is(textarea,input,select){min-width:0;width:100%;padding:10px;background:white;color:#16283c;border:1px solid #cdd8e9;border-radius:9px;font-family:inherit;font-size:15px;line-height:1.45}
+#studio textarea{resize:vertical;min-height:82px;font-family:inherit;font-weight:400;line-height:1.55}
+#studio p,#studio [data-s=price]{margin:0;font-size:13px;color:#475a76;line-height:1.5}
+#studio [role=status]{font-size:14px;color:#214092;overflow-wrap:anywhere}
+#studio [data-s=result]{border-top:1px solid #dce4ef;padding-top:14px;min-width:0}
+#studio [data-s=result] :is(img,audio,video){display:block;width:100%;max-height:45dvh;object-fit:contain;background:#f1f5fb;border-radius:10px;margin-bottom:12px}
+#studio [data-s=result] button{margin:6px 6px 6px 0}
+#studio [data-s=result] a{display:block;color:#1c4bc1;overflow-wrap:anywhere;margin:8px 0}
+@media(max-width:600px){
+  #studio-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  #studio-actions button,#studio .studio-tabs button,.answer-tools button{font-size:12px;padding:5px 3px}
+  #studio .studio-body{padding:12px;gap:10px}
+  #studio .studio-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #studio .dialog-head{padding:10px 12px}
+  #studio .studio-row{align-items:stretch}
+  #studio .studio-row label{flex-basis:100%}
+}
