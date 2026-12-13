@@ -3,7 +3,7 @@ import path from 'node:path';
 import {Readable} from 'node:stream';
 import {z} from 'zod';
 import {config} from '../config.js';
-import {db,id,nowIso} from '../db.js';
+import {db,id,nowIso,event} from '../db.js';
 import {decryptJson,encryptJson} from '../crypto.js';
 import {AgentRegistryError} from '../agent-registry-error.js';
 import {assertEffectiveAgentGrant,type VerifiedAgentIdentity} from '../agent-grant-acl.js';
@@ -12,7 +12,7 @@ import {listAiConnections,POLZA_URL} from '../owner-ai-providers.js';
 import {calendarTime,prepareEditorialContent} from '../owner-ai-editorial.js';
 import {canonicalJson,digest,OwnerAutomationError} from '../owner-automation.js';
 import {saveImageVersioned,saveVideoVersioned} from '../media.js';
-import {commitContentEdit} from '../content-versioning.js';
+import {proposalTime} from './calendar.js';
 import {createScopedAgentDraft} from './agent-text-drafts.js';
 
 const operation='chatgptEditorial';
@@ -90,7 +90,7 @@ export function readTask(who:Identity,input:z.infer<typeof lookupSchema>){
   if(!row)throw new AgentRegistryError('NOT_FOUND','Задача не найдена в этом проекте.',404);
   if(row.postId)assertEffectiveAgentGrant({...who,requiredScope:'posts:read',projectId:input.projectId,postId:row.postId});
   const phase=row.phase==='CLAIMED'&&!active.has(key)?'RECOVERY_NEEDED':row.phase;
-  return {phase,postId:row.postId,stage:active.get(key)?.stage,
+  return {phase,postId:row.postId,proposedAtUtc:row.postId?proposalTime(row.postId):null,stage:active.get(key)?.stage,
     message:phase==='CLAIMED'?'Проверьте эту же задачу через 10 секунд. Не запускайте новую.':
       phase==='COMPLETED'?'Черновик готов. Прочитайте его через publikator_get_publication.':
       'Задача не завершена. Проверьте журнал и оплаченные заказы перед повтором.'};
@@ -181,10 +181,11 @@ export function queueTask(who:Identity,input:Input,generate=prepareEditorialCont
         check();
         if(when){
           if(Date.parse(when)<=Date.now())throw Error('Missed scheduled time');
-          version=commitContentEdit(draft.postId,version,'agent_api',()=>{
-            db.prepare("UPDATE posts SET schedule_mode='AT',scheduled_at=?,scheduled_at_utc=?,schedule_timezone='Europe/Moscow',updated_at=? WHERE id=?")
-              .run(when,when,nowIso(),draft.postId);
-          },{status:'DRAFT',editorialStage:'DRAFT'}).contentVersion;
+          // Scoped agents cannot change MANUAL or authorize delivery. Project the proposal
+          // only while this exact draft revision is current.
+          event({postId:draft.postId,type:'editorial_time_proposed',
+            message:'ChatGPT предложил время в календаре. Отправка выключена.',
+            data:{at:when,version}});
         }
         mark('COMPLETED',postId,version);
       }).immediate();

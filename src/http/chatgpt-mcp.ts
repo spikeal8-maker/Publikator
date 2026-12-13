@@ -186,13 +186,13 @@ export async function registerChatGPTMcp(app: FastifyInstance, issuer: Issuer | 
         _meta: { securitySchemes: [{ type: 'oauth2', scopes: ['media:import', 'posts:write'] }] },
       }, async (args) => invoke('media:import', (identity) => attachManagedAgentMedia(identity, args)));
       server.registerTool('publikator_prepare_publication',{
-        description:'По одной явной просьбе пользователя запустить автозадачу с расходом баланса Polza AI. Сначала получите точные projectId и targetAccountIds. message — задание редактору по-русски, с просьбой о поиске при необходимости. media — text, image, speech, image_speech, video или video_speech. scheduledAt — необязательная дата ISO с часовым поясом. Не отправляет пост. Сохраните один idempotencyKey на задачу. Опросите publikator_get_task до завершения без повторного заказа.',
+        description:'По одной явной просьбе пользователя запустить автозадачу с расходом баланса Polza AI. Сначала получите точные projectId и targetAccountIds. message — задание редактору по-русски, с просьбой о поиске при необходимости. media — text, image, speech, image_speech, video или video_speech. scheduledAt — предложение времени в календаре в ISO с часовым поясом. Черновик остаётся MANUAL. Не отправляет пост. Сохраните один idempotencyKey на задачу. Опросите publikator_get_task до завершения без повторного заказа.',
         inputSchema:taskSchema,
         annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:true},
         _meta:{securitySchemes:[{type:'oauth2',scopes:['posts:read','posts:write']}]}
       },async args=>invoke('posts:write',identity=>queueTask(identity,args)));
       server.registerTool('publikator_get_task',{
-        description:'Проверить ход автозадачи по тому же ключу и проекту. CLAIMED означает, что нужно повторить опрос. При COMPLETED прочитайте публикацию. RECOVERY_NEEDED требует проверки, новый платный вызов не нужен.',
+        description:'Проверить ход автозадачи по тому же ключу и проекту. CLAIMED означает, что нужно повторить опрос. При COMPLETED проверьте proposedAtUtc и прочитайте публикацию. RECOVERY_NEEDED требует проверки, новый платный вызов не нужен.',
         inputSchema:lookupSchema,...policy('posts:read',true)
       },async args=>invoke('posts:read',identity=>readTask(identity,args)));
       return server;

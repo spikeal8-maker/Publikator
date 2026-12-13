@@ -77,6 +77,8 @@ try {
     assert.equal(data.connectionId,c.id);assert.equal(data.confirm,true);
     await route.fulfill({json:image});
   });
+  // This scenario covers the local download and handoff, not live catalog latency.
+  await page.route(base+'/api/assistant/media-models',route=>route.fulfill({json:{models:[]}}));
   await page.goto(base+'/assistant.html');
   await page.waitForFunction(()=>document.querySelector('#connection-select')?.options.length===3);
   await page.locator('#message-input').fill(input.prompt);

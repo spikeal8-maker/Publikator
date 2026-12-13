@@ -601,7 +601,13 @@ try {
     assert.equal(paid,1);
     const generated=JSON.parse((await getPublication(status.postId)).content[0].text);
     assert.equal(generated.status,'DRAFT');assert.equal(generated.media.length,1);
-    assert.equal(generated.scheduledAtUtc,'2098-04-04T15:30:00.000Z');
+    assert.equal(generated.scheduleMode,'MANUAL');assert.equal(generated.scheduledAtUtc,null);
+    assert.equal(status.proposedAtUtc,'2098-04-04T15:30:00.000Z');
+    const calendar=await app.inject({method:'GET',url:'/api/calendar?from=2098-04-04&to=2098-04-05',headers:ownerOptions});
+    assert.equal(calendar.statusCode,200);
+    assert.equal(calendar.json().items.some(p=>p.id===status.postId),false);
+    assert.equal(calendar.json().proposalItems.find(p=>p.id===status.postId)?.proposed_at_utc,status.proposedAtUtc);
+    assert.throws(()=>db.prepare("UPDATE posts SET schedule_mode='AT' WHERE id=?").run(status.postId),/AGENT_OWNER_CONSENT_REQUIRED/);
     assert.equal((await set({...settings,mode:'unlimited'})).statusCode,200);
     assert.equal(taskSettings().mode,'unlimited');
     assert.equal((await set({...settings,mode:'off'})).statusCode,200);

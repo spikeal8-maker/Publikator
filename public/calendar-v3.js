@@ -45,7 +45,7 @@ function zonedParts(value,timeZone){
   try{return new Intl.DateTimeFormat('ru-RU',{timeZone:zone,day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(date).reduce((out,part)=>{if(part.type!=='literal')out[part.type]=part.value;return out;},{});}
   catch{return new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(date).reduce((out,part)=>{if(part.type!=='literal')out[part.type]=part.value;return out;},{});}
 }
-function displayParts(item){return zonedParts(item.scheduled_at_utc,CALENDAR_DISPLAY_TIMEZONE);}
+function displayParts(item){return zonedParts(item.proposed_at_utc||item.scheduled_at_utc,CALENDAR_DISPLAY_TIMEZONE);}
 function dateKey(item){const p=displayParts(item);return `${p.year}-${p.month}-${p.day}`;}
 function normalizedHour(value){const parsed=Number(value);return Number.isFinite(parsed)?parsed%24:0;}
 function timeLabel(item){const p=displayParts(item);return `${String(normalizedHour(p.hour)).padStart(2,'0')}:${p.minute||'00'}`;}
@@ -70,15 +70,15 @@ function bindSelectedDay(){
 }
 function calendarStatus(value){const raw=String(value||'');return `<span class="badge ${calEsc(raw)}" data-raw-status="${calEsc(raw)}" data-presentation-owner="calendar">${calEsc(statusLabel(raw))}</span>`;}
 function thumb(item){return item.thumbnail_path?`<img class="calendar-thumb" src="/public-media/${calEsc(item.thumbnail_path)}" alt="">`:'<span class="calendar-thumb placeholder">нет</span>';}
-function editable(item){return !IMMUTABLE_STATUSES.has(String(item.status||''));}
+function editable(item){return !item.proposed_at_utc&&!IMMUTABLE_STATUSES.has(String(item.status||''));}
 function quickEditButton(item){return editable(item)&&item.schedule_mode==='AT'?`<button type="button" class="secondary calendar-quick-edit" data-calendar-quick-edit="${calEsc(item.id)}">Изменить время</button>`:'';}
 function calendarCard(item,queue=false){
   const draggable=editable(item)?'true':'false';
   const time=queue?'Из очереди':timeLabel(item);
-  return `<div class="calendar-card${queue?' queue':''}" role="button" tabindex="0" data-calendar-post="${calEsc(item.id)}" data-calendar-kind="${queue?'QUEUE':'AT'}" title="${calEsc(time+' · '+item.title+' · '+platformLabel(item)+' · '+statusLabel(item.status))}" draggable="${draggable}">${thumb(item)}<span class="calendar-card-main"><span class="calendar-card-title">${calEsc(time)} · ${calEsc(item.title)}</span><span class="calendar-card-meta">${calEsc(item.project_name)} · ${calEsc(platformLabel(item))}</span><span class="calendar-source">${calEsc(sourceLabel(item.source_type||'manual'))} · ${calendarStatus(item.status)}${queue?'':``}</span></span>${queue?'':quickEditButton(item)}</div>`;
+  return `<div class="calendar-card${queue?' queue':''}" role="button" tabindex="0" data-calendar-post="${calEsc(item.id)}" data-calendar-kind="${queue?'QUEUE':item.proposed_at_utc?'PROPOSAL':'AT'}" title="${calEsc(time+' · '+item.title+' · '+platformLabel(item)+' · '+statusLabel(item.status))}" draggable="${draggable}">${thumb(item)}<span class="calendar-card-main"><span class="calendar-card-title">${calEsc(time)} · ${item.proposed_at_utc?'Предложение · ':''}${calEsc(item.title)}</span><span class="calendar-card-meta">${calEsc(item.project_name)} · ${calEsc(platformLabel(item))}</span><span class="calendar-source">${item.proposed_at_utc?'ChatGPT · без отправки':calEsc(sourceLabel(item.source_type||'manual'))} · ${calendarStatus(item.status)}${queue?'':``}</span></span>${queue?'':quickEditButton(item)}</div>`;
 }
 function listCard(item){
-  return `<div class="calendar-list-card" role="button" tabindex="0" data-calendar-post="${calEsc(item.id)}" data-calendar-kind="AT" draggable="${editable(item)?'true':'false'}"><span class="calendar-time">${calEsc(timeLabel(item))}</span>${thumb(item)}<span><strong>${calEsc(item.title)}</strong><span class="small muted" style="display:block">${calEsc(item.project_name)} · ${calEsc(platformLabel(item))}</span><span class="calendar-source">${calEsc(sourceLabel(item.source_type||'manual'))}</span></span><span class="calendar-statuses">${calendarStatus(item.editorial_stage)}${calendarStatus(item.status)}</span>${quickEditButton(item)}</div>`;
+  return `<div class="calendar-list-card" role="button" tabindex="0" data-calendar-post="${calEsc(item.id)}" data-calendar-kind="${item.proposed_at_utc?'PROPOSAL':'AT'}" draggable="${editable(item)?'true':'false'}"><span class="calendar-time">${calEsc(timeLabel(item))}</span>${thumb(item)}<span><strong>${item.proposed_at_utc?'Предложение · ':''}${calEsc(item.title)}</strong><span class="small muted" style="display:block">${calEsc(item.project_name)} · ${calEsc(platformLabel(item))}</span><span class="calendar-source">${item.proposed_at_utc?'ChatGPT · без отправки':calEsc(sourceLabel(item.source_type||'manual'))}</span></span><span class="calendar-statuses">${calendarStatus(item.editorial_stage)}${calendarStatus(item.status)}</span>${quickEditButton(item)}</div>`;
 }
 function grouped(items){const map=new Map();for(const item of items){const key=dateKey(item);if(!map.has(key))map.set(key,[]);map.get(key).push(item);}return map;}
 function itemById(id){return [...calendarData.items,...calendarData.queueItems].find(item=>item.id===id);}
@@ -261,7 +261,10 @@ async function renderCalendar(){
   document.querySelectorAll('[data-calendar-mode]').forEach(button=>button.addEventListener('click',()=>{calendarMode=button.dataset.calendarMode;renderCalendar().catch(showCalendarError);}));
   const data=await calApi(`/api/calendar?from=${encodeURIComponent(range.start.toISOString())}&to=${encodeURIComponent(range.end.toISOString())}`);
   if(generation!==calendarRenderGeneration||title.textContent!=='Календарь'||!view.querySelector('.calendar-shell'))return;
-  calendarData={items:data.items||[],queueItems:data.queueItems||[]};
+  const planned=[...(data.items||[]),...(data.proposalItems||[])];
+  const stamp=item=>item.proposed_at_utc||item.scheduled_at_utc;
+  planned.sort((a,b)=>stamp(a).localeCompare(stamp(b)));
+  calendarData={items:planned,queueItems:data.queueItems||[]};
   const queue=document.querySelector('#calendar-queue');if(queue){queue.className='';queue.innerHTML=renderQueue(calendarData.queueItems);}
   const content=document.querySelector('#calendar-content');if(!content)return;content.className='';
   if(calendarMode==='month')content.innerHTML=renderMonth(calendarData.items,range);
