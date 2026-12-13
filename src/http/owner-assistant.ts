@@ -1,3 +1,4 @@
+import {localOptions,runLocal} from '../owner-ai-local-tools.js';
 import { runStudio } from '../owner-ai-studio.js';
 import { composePostText } from '../owner-ai-composer.js';
 import { changeDraftSchema, collectOwnerConsoleStatus, prepareOwnerChangeDraft } from '../owner-console.js';
@@ -31,6 +32,16 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
   app.addHook('onClose',async()=>{await stopAllAiRuns();});
   app.get('/api/assistant/status',async(req,reply)=>{try{owner(req);return {enabled:true,role:'OWNER_ADMIN',mcpPath:'/mcp',mcpUrl:(config.publicBaseUrl||'http://127.0.0.1:8080')+'/mcp',authentication:'owner-issued bearer key',oauthAvailable:Boolean(chatgpt),chatgptMcpUrl:chatgpt?.url??null,chatgptAgentId:chatgpt?.agentId??null,tools:registry.tools.map(t=>({name:t.name,description:t.description,readOnly:t.readOnly})),operationCount:registry.operations.size,cloudClientConnectionVerified:false};}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/connections',async(req,reply)=>{try{const a=owner(req);return {connections:listAiConnections(a.ownerId)};}catch(e){return fail(reply,e);}});
+  app.get('/api/assistant/local-tools',async(req,reply)=>{
+    try{owner(req);return localOptions();}catch(e){return fail(reply,e);}
+  });
+  app.post('/api/assistant/local-tools',{bodyLimit:32000},async(req,reply)=>{
+    try{
+      const actor=owner(req,true);
+      reply.header('Cache-Control','private, no-store');
+      return await runLocal(actor.ownerId,req.body);
+    }catch(e){return fail(reply,e);}
+  });
   app.post('/api/assistant/studio',{bodyLimit:125000},async(req,reply)=>{
     try {
       const actor=owner(req,true);
