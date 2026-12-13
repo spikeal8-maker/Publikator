@@ -8,6 +8,9 @@ const {db,migrate}=await import('../dist/db.js');
 const {cloudRoute,polzaChatModel,POLZA_URL,saveAiConnection,getAiConnection}=await import('../dist/owner-ai-providers.js');
 try {
   migrate();
+  const {createAdminSetupGrant,createOrRecoverAdmin}=await import('../dist/admin-auth.js');
+  const password='test-account-fixture-20261213';
+  createOrRecoverAdmin('INITIAL',createAdminSetupGrant('INITIAL'),'owner',password,password);
   const gateway='10.1.2.3';
   for(const url of [POLZA_URL,'https://api.openai.com/v1','https://api.deepseek.com'])
     assert.equal(cloudRoute(url,gateway),gateway);
