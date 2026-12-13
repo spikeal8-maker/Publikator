@@ -40,7 +40,10 @@ try{
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.context().addCookies([{name:'publikator_session',value:session,url:origin}]);
-  await page.goto(origin+'/assistant.html');
+  const response=await page.goto(origin+'/assistant.html');
+  assert.match(response.headers()['permissions-policy'],/microphone=\(self\)/);
+  assert.match((await app.inject('/')).headers['permissions-policy'],/microphone=\(\)/);
+  await page.context().grantPermissions(['microphone'],{origin});
   await page.waitForFunction(()=>document.querySelector('#connection-select')?.value);
   const message='Сделай меня на берегу моря и напиши, что я сегодня загораю';
   await page.locator('#message-input').fill(message);
@@ -87,7 +90,8 @@ try{
   });
   await page.locator('#portrait-mic').click();
   await page.locator('#dictation-toggle').click();
-  await page.getByText('Остановить и распознать',{exact:true}).waitFor();
+  try{await page.getByText('Остановить и распознать',{exact:true}).waitFor();}
+  catch(e){console.log('Recorder',await page.locator('#dictation-state').innerText(),errors);throw e;}
   await page.waitForTimeout(600);
   await page.locator('#dictation-toggle').click();
   await page.locator('#portrait-post').waitFor();

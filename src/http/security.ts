@@ -71,7 +71,10 @@ export async function registerBrowserSecurity(app: FastifyInstance): Promise<voi
     reply.header('x-content-type-options', 'nosniff');
     reply.header('x-frame-options', 'DENY');
     reply.header('referrer-policy', 'no-referrer');
-    reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+    const chat = request.url.split('?',1)[0] === '/assistant.html';
+    reply.header('permissions-policy', chat
+      ? 'camera=(), microphone=(self), geolocation=()'
+      : 'camera=(), microphone=(), geolocation=()');
     reply.header('content-security-policy', CSP);
     reply.header('cross-origin-opener-policy', 'same-origin');
 
