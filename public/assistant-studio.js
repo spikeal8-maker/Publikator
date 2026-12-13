@@ -1,0 +1,197 @@
+const labels={image:'Картинка',search:'Поиск',rewrite:'Обработка',speech:'Озвучка',video:'Видео',file:'Файл'};
+const el=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
+const button=(text,action)=>{
+  const b=el('button',text);b.type='button';b.onclick=action;return b;
+};
+const modes={
+  image:'Укажите, что нарисовать. В облако уйдёт только описание. Результат можно передать в обычный пост.',
+  search:'Polza AI найдёт материалы в интернете и вернёт ссылки. История и данные Публикатора в поиск не попадут.',
+  rewrite:'Выберите любую подключённую модель. Ей будут переданы текст и задание без истории и инструментов.',
+  speech:'Озвучка в MP3 через Polza AI · openai/gpt-4o-mini-tts · голос Alloy.',
+  video:'Короткий ролик через Polza AI · Wan 2.6 · 5 секунд · 720p. Скопируйте номер после заказа.',
+  file:'Текст можно отредактировать и сохранить на этом устройстве. Для таблицы разделяйте столбцы табуляцией.'
+};
+function fileFrom(text,format){
+  let body=text;
+  if(format==='csv')body='\uFEFF'+text.split(/\r?\n/).map(row=>row.split('\t').map(cell=>{
+    const safe=/^[\s\u0000-\u001f]*[=+@-]/.test(cell)?"'"+cell:cell;
+    return '"'+safe.replaceAll('"','""')+'"';
+  }).join(';')).join('\r\n');
+  return new File([body],'publikator.'+format,{type:format==='csv'?'text/csv;charset=utf-8':'text/plain;charset=utf-8'});
+}
+function download(file){
+  const a=el('a','');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+export function createStudio(ctx){
+  const root=document.createElement('dialog');
+  root.id='studio';root.setAttribute('aria-labelledby','studio-title');
+  root.innerHTML=`<div class="dialog-head"><h2 id="studio-title">Инструменты чата</h2><button type="button" aria-label="Закрыть инструменты" data-s="close">×</button></div>
+    <div class="studio-body">
+    <div class="studio-tabs" data-s="tabs"></div>
+    <p data-s="hint"></p>
+    <div class="studio-row" data-s="service"><label>Подключение<select data-s="connections"></select></label><button type="button" data-s="settings">Настроить</button></div>
+    <div class="studio-row" data-s="sizes">
+      <label>Модель изображения<input data-s="model" list="studio-models" maxlength="150"></label>
+      <datalist id="studio-models"></datalist>
+      <label>Размер<select data-s="size"><option value="auto">Авто</option><option value="1024x1024">Квадрат · 1024 × 1024</option><option value="1024x1536">Портрет · 1024 × 1536</option><option value="1536x1024">Альбом · 1536 × 1024</option></select></label>
+    </div>
+    <label data-s="task">Что сделать<input data-s="instruction" value="Составь короткий пост по материалу. Сохрани ссылки и факты." maxlength="600"></label>
+    <label><span data-s="inputLabel"></span><textarea rows="5" data-s="prompt" maxlength="20000"></textarea></label>
+    <label data-s="formatRow">Формат файла<select data-s="format"><option value="txt">Текст · TXT</option><option value="md">Markdown · MD</option><option value="csv">Таблица · CSV</option></select></label>
+    <div class="studio-row" data-s="jobRow"><label>Номер видео<input data-s="job" placeholder="gen_…" maxlength="124"></label><button type="button" data-s="check">Проверить статус</button></div>
+    <div class="studio-row"><button type="button" class="primary" data-s="go"></button><span data-s="price"></span></div>
+    <div data-s="state" role="status" aria-live="polite"></div>
+    <div data-s="result" hidden></div></div>`;
+  document.body.append(root);
+  const field=name=>root.querySelector('[data-s="'+name+'"]');
+  const prompt=field('prompt'), picker=field('connections'), status=field('state'), result=field('result');
+  let action='image', active=false, url, last='', selectedJob=null;
+  const connection=()=>ctx.connections().find(c=>c.id===picker.value && c.enabled);
+  const say=text=>status.textContent=text;
+  const clear=()=>{
+    if(url)URL.revokeObjectURL(url);
+    url=null;result.replaceChildren();result.hidden=true;
+  };
+  const setModel=()=>{
+    const polza=connection()?.provider==='polza';
+    const choices=polza?['openai/gpt-image-1.5','google/gemini-3.1-flash-image']:['gpt-image-2.5-flare','gpt-image-2.5-sunburst'];
+    root.querySelector('datalist').replaceChildren(...choices.map(x=>new Option(x,x)));
+    field('model').value=connection()?choices[0]:'';
+    field('go').disabled=active||(action!=='file'&&!connection());
+    field('check').disabled=active||!connection();
+  };
+  function show(next,seed){
+    if(active){root.showModal();return;}
+    const old=picker.value;
+    if(seed!==undefined)prompt.value=seed.slice(0,20000);
+    action=next;
+    for(const b of field('tabs').children)b.setAttribute('aria-pressed',String(b.textContent===labels[next]));
+    field('hint').textContent=modes[action];say('');
+    field('service').hidden=action==='file';
+    field('sizes').hidden=action!=='image';
+    field('formatRow').hidden=action!=='file';
+    field('task').hidden=action!=='rewrite';
+    field('jobRow').hidden=action!=='video';
+    field('inputLabel').textContent=({search:'Что найти',image:'Описание картинки',video:'Сценарий ролика'})[action]||'Текст';
+    field('go').textContent=({image:'Создать картинку',search:'Найти со ссылками',rewrite:'Обработать',speech:'Озвучить',video:'Заказать видео',file:'Скачать файл'})[action];
+    const available=ctx.connections().filter(c=>c.enabled&&(action==='rewrite'||c.provider==='polza'||(action==='image'&&c.provider==='openai')));
+    picker.replaceChildren(...available.map(c=>new Option(c.name+' · '+c.model,c.id)));
+    const preferred=action==='rewrite'?ctx.selected():old;
+    if(available.some(c=>c.id===preferred))picker.value=preferred;
+    if(!available.length && action!=='file'){
+      picker.add(new Option('Нет подходящего подключения',''));
+      say(action==='rewrite'?'Подключите модель в настройках.':action==='image'?'В настройках добавьте Polza AI или OpenAI.':'В настройках добавьте Polza AI.');
+    }
+    field('price').textContent=action==='file'?'Без запроса к модели':'Запрос к облачной модели может расходовать баланс.';
+    setModel();
+    if(!root.open)root.showModal();
+  }
+  function open(next,text){
+    if(root.open)return;
+    if(active){root.showModal();return;}
+    if(prompt.value && text && prompt.value!==text && !confirm('Заменить текст в инструментах выбранным материалом?'))text=undefined;
+    show(next,text||undefined);
+  }
+  function handoff(copy,file){
+    if(!copy.trim()&&!file){say('Добавьте текст или изображение.');return;}
+    const id=crypto.randomUUID();
+    const channel=new BroadcastChannel('publikator-post-'+id);
+    const timer=setTimeout(()=>{channel.close();say('Нет подтверждения от редактора. Проверьте, разрешено ли открытие вкладок.');},30000);
+    channel.onmessage=event=>{
+      if(event.data==='ready')channel.postMessage({kind:'material',text:copy,file});
+      if(event.data==='received'){clearTimeout(timer);channel.close();say('Материал передан в новую вкладку. Проверьте пост перед сохранением.');}
+    };
+    window.open('/content#ai-post-'+id,'_blank','noopener');
+  }
+  function actionsForText(container,read){
+    container.append(button('В сообщение',()=>{if(ctx.insert(read()))root.close();}),
+      button('В публикацию',()=>handoff(read())),button('Скачать TXT',()=>download(fileFrom(read(),'txt'))));
+  }
+  function showResult(data){
+    clear();result.hidden=false;
+    if(data.type==='pending'){
+      field('job').value=data.id;selectedJob={id:data.id,connectionId:picker.value};
+      say('Видео готовится. Номер '+data.id+'. Проверьте статус позднее, новый заказ не нужен.');return;
+    }
+    if(data.type==='search'||data.type==='rewrite'){
+      last=data.text;
+      const copy=el('textarea','');copy.rows=6;copy.value=last;copy.setAttribute('aria-label','Полученный текст');
+      result.append(el('strong',data.type==='search'?'Результат поиска':'Результат обработки'),copy);
+      const urls=[];
+      for(const src of data.sources||[]){
+        const a=el('a',src.title);a.href=src.url;a.target='_blank';a.rel='noopener noreferrer';
+        urls.push(src.url);result.append(a);
+      }
+      const read=()=>[copy.value,...urls].join('\n').slice(0,20000);
+      result.append(button('Обработать моделью',()=>show('rewrite',read())),button('Создать картинку по тексту',()=>show('image',copy.value)));
+      actionsForText(result,read);
+    } else if(data.url){
+      const a=el('a','Открыть файл у провайдера ↗');a.href=data.url;a.target='_blank';a.rel='noopener noreferrer';
+      result.append(a,el('p','Сохраните файл по ссылке, затем добавьте его через «Вложение». Ссылка может действовать ограниченное время.'));
+    } else {
+      const ext=({'image/jpeg':'jpg','audio/mpeg':'mp3','video/mp4':'mp4'})[data.mime];
+      if(!ext)throw new Error('Неизвестный формат.');
+      const bytes=Uint8Array.from(atob(data.data),ch=>ch.charCodeAt(0));
+      const file=new File([bytes],'publikator-'+Date.now()+'.'+ext,{type:data.mime});
+      url=URL.createObjectURL(file);
+      const preview=el(ext==='jpg'?'img':ext==='mp3'?'audio':'video','');
+      if(ext==='jpg')preview.alt='Результат генерации';else preview.controls=true;
+      preview.src=url;result.append(preview,button('Скачать '+ext.toUpperCase(),()=>download(file)));
+      if(ext!=='mp3'){
+        const attach=button('Вложить в чат',async()=>{
+          attach.disabled=true;
+          try{await ctx.attach(file);say('Вложение готово. Отправьте сообщение с указанием, что с ним сделать.');root.close();}
+          catch(error){say(error.message);attach.disabled=false;}
+        });
+        result.append(attach);
+      }
+      if(ext==='jpg'){
+        const caption=el('textarea','');caption.rows=3;caption.value=last;caption.placeholder='Подпись к картинке (необязательно)';
+        caption.setAttribute('aria-label','Текст для публикации');
+        result.append(caption,button('Картинку в публикацию',()=>handoff(caption.value,file)));
+      }
+    }
+    say('Готово. Результат можно сохранить до закрытия страницы.');
+    result.scrollIntoView({block:'nearest'});
+  }
+  async function run(check){
+    if(active)return;
+    const text=prompt.value.trim();
+    if(!check&&!text)return say('Заполните текст запроса.');
+    if(action==='file'){download(fileFrom(prompt.value,field('format').value));return;}
+    if(!check&&!['rewrite'].includes(action)&&text.length>4000)return say('Сократите запрос до 4000 символов.');
+    const c=connection();if(!c)return;
+    const job=field('job').value.trim();
+    if(check && (!job||(selectedJob?.id===job&&selectedJob.connectionId!==c.id)))return say('Укажите номер и исходное подключение.');
+    const model=field('model').value.trim();
+    const summary=c.name+' · '+(action==='image'?model:action==='video'?'wan/2.6':action==='speech'?'openai/gpt-4o-mini-tts':c.model);
+    if(!check && !['ollama','llamacpp'].includes(c.provider)&&!confirm('Отправить текст в '+summary+'? Провайдер может списать средства за один запрос.'))return;
+    const body={connectionId:c.id,expectedRevision:c.revision,action:check?'status':action,confirm:true,
+      ...(check?{job}:{prompt:text}),...(action==='rewrite'?{instruction:field('instruction').value}:{}),
+      ...(action==='image'?{model,size:field('size').value}:{})};
+    active=true;
+    const controls=[...root.querySelectorAll('button:not([data-s="close"]),input,select,textarea')].filter(e=>!e.disabled);
+    controls.forEach(e=>e.disabled=true);say('Выполняется запрос…');
+    try{showResult(await ctx.api('/api/assistant/studio',{method:'POST',body:JSON.stringify(body)}));}
+    catch(error){say(error.message+' Автоматического повтора не будет.');}
+    finally{active=false;controls.forEach(e=>e.disabled=false);}
+  }
+  field('settings').onclick=()=>{root.close();ctx.settings();};
+  field('close').onclick=()=>root.close();
+  field('go').onclick=()=>run(false);
+  field('check').onclick=()=>run(true);
+  picker.onchange=setModel;
+  const actions=document.getElementById('studio-actions');
+  for(const [key,label] of Object.entries(labels)){
+    field('tabs').append(button(label,()=>show(key)));
+    actions.append(button(label,()=>open(key,ctx.message())));
+  }
+  return {forAnswer(text){
+    const row=el('div','');row.className='answer-tools';
+    row.append(button('Картинка по ответу',()=>{last=text.slice(0,20000);open('image',text);}),
+      button('В публикацию',()=>handoff(text.slice(0,20000))),
+      button('Сохранить файл',()=>open('file',text)),button('Обработать',()=>open('rewrite',text)));
+    return row;
+  }};
+}

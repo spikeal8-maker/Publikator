@@ -117,6 +117,22 @@ async function refreshAuthState() {
 async function enterDashboard() {
   showApp();
   await loadProjects();
+  const handoff = /^#ai-post-([a-f0-9-]{36})$/.exec(location.hash);
+  if(handoff && location.pathname==='/content'){
+    history.replaceState(null,'',location.pathname);
+    const channel=new BroadcastChannel('publikator-post-'+handoff[1]);
+    const timer=setTimeout(()=>channel.close(),30000);
+    channel.onmessage=event=>{
+      const data=event.data;
+      if(data?.kind!=='material'||typeof data.text!=='string'||data.text.length>20000||
+         (data.file && (!(data.file instanceof File)||data.file.type!=='image/jpeg')))return;
+      clearTimeout(timer);
+      channel.postMessage('received');
+      channel.close();
+      void openQuickComposer({assistantMaterial:data});
+    };
+    channel.postMessage('ready');
+  }
   const auth = await refreshAuthState();
   document.querySelector('#legacy-migration-note').classList.toggle('hidden', auth.mode !== 'legacy');
 }

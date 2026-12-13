@@ -83,6 +83,9 @@ jobs:
       - name: COMPOSER-317 cover formats, photo crop and draft editing
         run: node scripts/composer-cover-e2e.mjs
 
+      - name: AI-STUDIO tools, evidence, file download and composer handoff
+        run: node scripts/assistant-studio-e2e.mjs
+
       - name: AI-COMPOSER-001 calendar topic and article to reviewed text
         run: node scripts/ai-composer-001-e2e.mjs
 
