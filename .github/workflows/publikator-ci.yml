@@ -83,6 +83,8 @@ jobs:
       - name: COMPOSER-317 cover formats, photo crop and draft editing
         run: node scripts/composer-cover-e2e.mjs
 
+      - name: AI-LIVE actual Undici response disposal, redirects and partial results
+        run: node scripts/web-search-body-e2e.mjs
       - name: AI-LOCAL dedicated search and verified ComfyUI outputs
         run: node scripts/assistant-local-tools-e2e.mjs
       - name: AI-STUDIO tools, evidence, file download and composer handoff

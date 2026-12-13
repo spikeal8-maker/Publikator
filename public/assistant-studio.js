@@ -7,7 +7,7 @@ const modes={
   image:'Укажите, что нарисовать. В облако уйдёт только описание. Результат можно передать в обычный пост.',
   search:'Polza AI найдёт материалы в интернете и вернёт ссылки. История и данные Публикатора в поиск не попадут.',
   rewrite:'Выберите любую подключённую модель. Ей будут переданы текст и задание без истории и инструментов.',
-  speech:'Озвучка в MP3 через Polza AI · openai/gpt-4o-mini-tts · голос Alloy.',
+  speech:'Озвучка в MP3 через Polza AI · google/gemini-3.8-flash-tts · голос Alloy.',
   video:'Короткий ролик через Polza AI · Wan 2.6 · 5 секунд · 720p. Скопируйте номер после заказа.',
   file:'Текст можно отредактировать и сохранить на этом устройстве. Для таблицы разделяйте столбцы табуляцией.'
 };
@@ -186,7 +186,7 @@ export function createStudio(ctx){
     const job=field('job').value.trim();
     if(check && (!job||(selectedJob?.id===job&&selectedJob.connectionId!==c.id)))return say('Укажите номер и исходное подключение.');
     const model=field('model').value.trim();
-    const summary=c.name+' · '+(action==='image'?model:action==='video'?'wan/2.6':action==='speech'?'openai/gpt-4o-mini-tts':c.model);
+    const summary=c.name+' · '+(action==='image'?model:action==='video'?'wan/2.6':action==='speech'?'google/gemini-3.8-flash-tts':c.model);
     const synthesis=c.id==='local-search'?ctx.connections().find(row=>row.enabled&&row.id===field('summary').value):null;
     if(synthesis&&!['ollama','llamacpp'].includes(synthesis.provider)&&!confirm('Передать запрос и результаты поиска в '+synthesis.name+'? Модель может расходовать баланс.'))return;
     if(!check && !['ollama','llamacpp','local'].includes(c.provider)&&!confirm('Отправить текст в '+summary+'? Провайдер может списать средства за один запрос.'))return;

@@ -30,7 +30,7 @@ try {
   let calls=0;
   const image=await runStudio('owner',input,async(row,path,body)=>{
     calls++;
-    assert.equal(row.base_url,'https://polza.ai/api/v2');
+    assert.equal(row.base_url,'https://polza.ai/api/v1');
     assert.equal(path,'/images/generations');
     assert.deepEqual(body,{prompt:input.prompt,model:input.model,n:1,size:input.size,response_format:'b64_json'});
     return {data:[{b64_json:png.toString('base64')}]};
@@ -51,7 +51,7 @@ try {
   });
   assert.equal(search.sources.length,1);
   await assert.rejects(runStudio('owner',{...input,action:'search'},async()=>({choices:[{message:{content:'Нет ссылок'}}]})),/источник/);
-  const speech=await runStudio('owner',{...input,action:'speech'},async()=>({audio:Buffer.from('ID3-MOCK').toString('base64')}));
+  const speech=await runStudio('owner',{...input,action:'speech'},async(row,path,b)=>{assert.equal(path,'/audio/speech');assert.equal(b.model,'google/gemini-3.8-flash-tts');return {audio:Buffer.from('ID3-MOCK').toString('base64')};});
   assert.equal(speech.mime,'audio/mpeg');
   const pending=await runStudio('owner',{...input,action:'video'},async(r,path,b)=>{assert.equal(b.async,true);return {id:'gen_123',status:'pending'};});
   assert.equal(pending.type,'pending');

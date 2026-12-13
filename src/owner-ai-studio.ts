@@ -84,8 +84,7 @@ export async function runStudio(ownerId:string,value:unknown,transport=aiRequest
       const model=boundedString(b.model,'модель изображения',150);
       if(!/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/.test(model)||(!polza&&!model.startsWith('gpt-image-')))return invalid('Укажите модель изображений.');
       if(!['auto','1024x1024','1024x1536','1536x1024'].includes(b.size))return invalid('Выберите размер.');
-      const provider=polza?{...c,base_url:'https://polza.ai/api/v2'}:c;
-      const result=await transport(provider,'/images/generations',{model,prompt,n:1,size:b.size,...(polza?{response_format:'b64_json'}:{})});
+      const result=await transport(c,'/images/generations',{model,prompt,n:1,size:b.size,...(polza?{response_format:'b64_json'}:{})});
       const image=result?.data?.[0];
       if(image?.b64_json)return studioImage(bytes(image.b64_json));
       const url=publicLink(image?.url);
@@ -99,7 +98,7 @@ export async function runStudio(ownerId:string,value:unknown,transport=aiRequest
       return evidence(result?.choices?.[0]?.message);
     }
     if(b.action==='speech'){
-      const r=await transport(c,'/audio/speech',{model:'openai/gpt-4o-mini-tts',input:prompt,voice:'alloy',response_format:'mp3'});
+      const r=await transport(c,'/audio/speech',{model:'google/gemini-3.8-flash-tts',input:prompt,voice:'alloy',response_format:'mp3'});
       const mp3=bytes(r?.audio);
       if(mp3.toString('ascii',0,3)!=='ID3'&&!(mp3[0]===255&&((mp3[1]??0)&224)===224))return badResult();
       return {type:'speech',mime:'audio/mpeg',data:mp3.toString('base64')};
