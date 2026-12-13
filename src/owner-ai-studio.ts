@@ -1,3 +1,4 @@
+import {polzaImageBytes} from './owner-ai-web.js';
 import sharp from 'sharp';
 import { boundedString, objectValue, OwnerAutomationError } from './owner-automation.js';
 import { aiRequest, getAiConnection, modelCompletion, POLZA_URL } from './owner-ai-providers.js';
@@ -55,7 +56,7 @@ function videoResult(result:any,requested?:string){
 }
 
 // Owner initiated only. Never expose a paid operation through an implicit model call.
-export async function runStudio(ownerId:string,value:unknown,transport=aiRequest){
+export async function runStudio(ownerId:string,value:unknown,transport=aiRequest,download=polzaImageBytes){
   const b=objectValue(value);
   const connectionId=boundedString(b.connectionId,'подключение',128);
   const current=()=>{
@@ -84,10 +85,16 @@ export async function runStudio(ownerId:string,value:unknown,transport=aiRequest
       const model=boundedString(b.model,'модель изображения',150);
       if(!/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/.test(model)||(!polza&&!model.startsWith('gpt-image-')))return invalid('Укажите модель изображений.');
       if(!['auto','1024x1024','1024x1536','1536x1024'].includes(b.size))return invalid('Выберите размер.');
-      const result=await transport(c,'/images/generations',{model,prompt,n:1,size:b.size,...(polza?{response_format:'b64_json'}:{})});
+      const ratio=b.size==='1536x1024'?'4:3':b.size==='1024x1536'?'3:4':'1:1';
+      const result=polza&&model==='tongyi-mai/z-image'
+        ?await transport(c,'/media',{model,input:{prompt,aspect_ratio:ratio},async:false,response_format:'b64_json'})
+        :await transport(c,'/images/generations',{model,prompt,n:1,size:b.size,...(polza?{response_format:'b64_json'}:{})});
       const image=result?.data?.[0];
       if(image?.b64_json)return studioImage(bytes(image.b64_json));
       const url=publicLink(image?.url);
+      if(url&&polza&&new URL(url).hostname==='s3.polza.ai'){
+        try{return await studioImage(await download(url));}catch{return {type:'image',url};}
+      }
       if(url)return {type:'image',url};
       return badResult();
     }
@@ -98,12 +105,19 @@ export async function runStudio(ownerId:string,value:unknown,transport=aiRequest
       return evidence(result?.choices?.[0]?.message);
     }
     if(b.action==='speech'){
-      const r=await transport(c,'/audio/speech',{model:'google/gemini-3.8-flash-tts',input:prompt,voice:'alloy',response_format:'mp3'});
-      const mp3=bytes(r?.audio);
+      const model=boundedString(b.mediaModel??'google/gemini-3.8-flash-tts','модель речи',150);
+      if(!/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]*$/.test(model))return invalid('Выберите модель речи.');
+      const r=await transport(c,'/audio/speech',{model,input:prompt,voice:'alloy',response_format:'mp3'});
+      const mp3=bytes(typeof r?.audio==='string'?r.audio.replace(/^data:audio\/[^;,]+;base64,/,''):r?.audio);
       if(mp3.toString('ascii',0,3)!=='ID3'&&!(mp3[0]===255&&((mp3[1]??0)&224)===224))return badResult();
       return {type:'speech',mime:'audio/mpeg',data:mp3.toString('base64')};
     }
-    if(b.action==='video')return videoResult(await transport(c,'/media',{model:'wan/2.6',input:{prompt,duration:'5',resolution:'720p',images:[],multi_shots:'false'},async:true}));
+    if(b.action==='video'){
+      const model=b.mediaModel??'wan/2.6';
+      if(model!=='wan/2.6'&&model!=='google/veo-3.1-lite')return invalid('Выберите модель видео.');
+      const input=model==='wan/2.6'?{prompt,duration:'5',resolution:'720p',images:[],multi_shots:'false'}:{prompt,duration:8,aspect_ratio:'16:9',resolution:'720p'};
+      return videoResult(await transport(c,'/media',{model,input,async:true}));
+    }
     if(b.action==='status'){
       const job=boundedString(b.job,'номер генерации',124);
       if(!/^gen_[a-zA-Z0-9_-]{1,120}$/.test(job))return invalid('Проверьте номер генерации.');

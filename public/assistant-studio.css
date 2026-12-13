@@ -33,3 +33,10 @@
   #studio .studio-row{align-items:stretch}
   #studio .studio-row label{flex-basis:100%}
 }
+
+.media-prefs{border:1px solid #dfe5f4;border-radius:14px;padding:14px;margin:0 0 18px;min-width:0}
+.media-prefs h3{margin-top:0}
+.media-prefs p,.media-prefs small{font-size:13px;color:#51647f;line-height:1.45;font-weight:400;overflow-wrap:anywhere}
+#media-choices label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:12px 0}
+#media-choices select{max-width:100%;width:100%;min-width:0;text-overflow:ellipsis}
+.media-jump{margin:0 0 10px;white-space:normal}

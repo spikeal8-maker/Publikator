@@ -89,6 +89,8 @@ jobs:
         run: node scripts/web-search-body-e2e.mjs
       - name: AI-LOCAL dedicated search and verified ComfyUI outputs
         run: node scripts/assistant-local-tools-e2e.mjs
+      - name: AI-MEDIA provider catalog and browser preferences
+        run: node scripts/assistant-media-catalog.mjs
       - name: AI-STUDIO tools, evidence, file download and composer handoff
         run: node scripts/assistant-studio-e2e.mjs
 

@@ -1,3 +1,4 @@
+import {renderMedia} from './assistant-media.js';
 import {createStudio} from './assistant-studio.js';
 import {createModelPicker} from './assistant-model-picker.js';
 import {renderAssistantMarkdown} from './assistant-markdown.js';
@@ -152,6 +153,7 @@ async function refreshConnections(){
   connections=(await api('/api/assistant/connections')).connections.map(c=>
     c.provider==='compatible' && c.baseUrl===defaults.polza ? {...c,provider:'polza'} : c);
   renderConnections();
+  if($('settings').open && modelPanel==='cloud')void renderMedia(api);
 }
 function connectionTitle(connection) {
   if (connectionGroup(connection) !== 'local') return connection.name;
@@ -246,6 +248,7 @@ function activateSettings(tabName, { focus = false, openLocal = true } = {}) {
     addingLocalServer = false;
   }
   modelPanel = tabName;
+  if(tabName==='cloud')void renderMedia(api);
   if (changed && tabName === 'local' && openLocal) showDefaultLocalConnection();
   if (tabName === 'access' && !chatGPTGrantLoaded) {
     chatGPTGrantLoaded = true;
