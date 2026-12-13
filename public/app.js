@@ -128,7 +128,7 @@ async function enterDashboard() {
     channel.onmessage=event=>{
       const data=event.data;
       if(data?.kind!=='material'||typeof data.text!=='string'||data.text.length>20000||
-         (data.file && (!(data.file instanceof File)||data.file.type!=='image/jpeg')))return;
+         (data.file && (!(data.file instanceof File)||!['image/jpeg','video/mp4'].includes(data.file.type))))return;
       clearTimeout(timer);
       channel.postMessage('received');
       channel.close();

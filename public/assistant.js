@@ -30,14 +30,24 @@ function textWithLinks(target,text){const regex=/https?:\/\/[^\s<>"']+/g;let pos
 function renderGenerated(item,files){
   for(const file of files||[]){
     if(!/^aiup_[A-Za-z0-9-]+$/.test(file.id))continue;
-    const voice=file.kind==='speech',src='/api/assistant/generated/'+file.id;
-    const media=document.createElement(voice?'audio':'img');
+    const voice=file.kind==='speech',video=file.kind==='video',src='/api/assistant/generated/'+file.id;
+    const media=document.createElement(voice?'audio':video?'video':'img');
     media.className='generated-media';media.src=src;
-    if(voice){media.controls=true;media.preload='none';}else{media.alt='Иллюстрация к публикации';media.loading='lazy';}
-    const link=element('a','generated-link',voice?'Скачать MP3':'Скачать иллюстрацию');
-    link.href=src;link.download=voice?'voice.mp3':'cover.jpg';
+    if(voice||video){media.controls=true;media.preload='none';}else{media.alt='Иллюстрация к публикации';media.loading='lazy';}
+    const link=element('a','generated-link',voice?'Скачать MP3':video?'Скачать MP4':'Скачать иллюстрацию');
+    link.href=src;link.download=voice?'voice.mp3':video?'film.mp4':'cover.jpg';
     media.onerror=()=>{link.remove();media.replaceWith(element('p','','Файл недоступен. Вложения черновика хранятся отдельно.'));};
     item.append(media,link);
+    if(video){
+      const send=element('button','','Видео в новую публикацию');
+      send.type='button';
+      send.onclick=guarded(async()=>{
+        const response=await fetch(src,{credentials:'same-origin'});
+        if(!response.ok)throw new Error('Временный файл уже недоступен.');
+        studio.handoff('',new File([await response.blob()],'film.mp4',{type:'video/mp4'}));
+      });
+      item.append(send);
+    }
   }
 }
 function renderMessages(messages){const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);if(message.role==='assistant'){renderGenerated(item,message.generated);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
@@ -546,10 +556,11 @@ async function uploadFiles(event){const files=[...event.target.files];event.targ
 function editorialRequest(message){
   if(attachments.length)return false;
   if(/^\/(?:авто|auto)\s+/iu.test(message))return true;
+  if(/^(?:создай|сделай|сгенерируй|подготовь|озвучь)/iu.test(message)&&/видео|ролик/iu.test(message)&&/озвуч|голос|аудио/iu.test(message))return true;
   if(/^(?:как |что |можно ли |где |покажи|удали|отмени|измени|перенеси|отправь сейчас|опубликуй сейчас)/iu.test(message))return false;
   return /(?:^|[^а-яё])(?:пост(?:[а-яё]{0,3})(?![а-яё])|публикаци|черновик|календар)/iu.test(message)&&
     /найди|поищи|составь|подготовь|создай|сделай|запланируй|напиши|сгенерируй|нарисуй|озвучь|поставь|добавь/iu.test(message)&&
-    /картин|изображ|визуал|фото|иллюстрац|облож|озвуч|аудио|календар|запланируй|завтра|сегодня|\d:\d\d|найди|поищи|https:\/\/|интернет/iu.test(message);
+    /видео|ролик|картин|изображ|визуал|фото|иллюстрац|облож|озвуч|аудио|календар|запланируй|завтра|сегодня|\d:\d\d|найди|поищи|https:\/\/|интернет/iu.test(message);
 }
 $('message-input').addEventListener('input',()=>{
   const info=$('editorial-info');
@@ -561,7 +572,7 @@ async function sendMessage(event){event.preventDefault();if(busy)return;let mess
   const auto=editorialRequest(message);
   if(!auto&&!attachments.length && studio.route(message))return;
   if(auto&&($('allow-writes').disabled||!$('allow-writes').checked))throw new Error('Для автозадачи нужна модель с правом действий. Проверьте раздел «Доступы» и «Разрешить действия».');
-  const connectionId=$('connection-select').value;if(!connectionId){await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread();if(attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(auto?{editorial:{confirmCosts:true,image:preferredMedia('image'),speech:preferredMedia('speech')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;attachments=[];renderAttachments();await refreshThreads();void pollRun(runId,++pollEpoch);}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
+  const connectionId=$('connection-select').value;if(!connectionId){await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread();if(attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(auto?{editorial:{confirmCosts:true,image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;attachments=[];renderAttachments();await refreshThreads();void pollRun(runId,++pollEpoch);}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
 async function pollRun(id,epoch){try{while(epoch===pollEpoch){const [run,thread]=await Promise.all([api('/api/assistant/runs/'+encodeURIComponent(id)),api('/api/assistant/threads/'+encodeURIComponent(threadId))]);if(epoch!==pollEpoch)return;renderMessages(thread.messages);$('thread-title').textContent=thread.thread.title;$('run-state').textContent=run.status==='RUNNING'?(toolLabels[run.currentOperation]||run.currentOperation||'Подготовка запроса…'):run.status==='COMPLETED'?'Готово':run.result?.text||({'FAILED':'Запрос завершился ошибкой','CANCELLED':'Запрос остановлен','INTERRUPTED':'Запрос прерван перезапуском сервера'}[run.status]||run.status);if(run.status!=='RUNNING'){setBusy(false);runId=null;await refreshThreads();return;}await new Promise(r=>setTimeout(r,1500));}}catch(error){if(epoch===pollEpoch){setBusy(false);toast(error.message,true);$('run-state').textContent='Связь с сервером прервалась. Обновите диалог для проверки результата.';}}}
 $('new-thread').addEventListener('click',guarded(newThread));$('settings-open').addEventListener('click',guarded(()=>openSettings()));$('settings-close').addEventListener('click',()=>$('settings').close());$('settings').addEventListener('close',()=>{clearNewMcpKey();closeConnectionEditor();modelPanel=null;});$('composer').addEventListener('submit',guarded(sendMessage));$('message-input').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('composer').requestSubmit();}});$('file-input').addEventListener('change',guarded(uploadFiles));$('stop-run').addEventListener('click',guarded(async()=>{if(runId){await api('/api/assistant/runs/'+encodeURIComponent(runId)+'/stop',{method:'POST',body:'{}'});$('run-state').textContent='Остановка новых действий…';}}));
 $('connection-form').addEventListener('submit',guarded(saveConnection));

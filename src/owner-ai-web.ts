@@ -84,19 +84,24 @@ export async function polzaImageBytes(raw:string){
   if(url.hostname!=='s3.polza.ai')throw Error('image origin');
   return publicBytes(url,false,true);
 }
+export async function polzaVideoBytes(raw:string,signal:AbortSignal){
+  const url=site(raw);
+  if(url.hostname!=='s3.polza.ai')throw Error('video origin');
+  return publicBytes(url,false,false,signal);
+}
 async function retrieve(url:URL,article=false){
   const text=(await publicBytes(url,article,false)).toString('utf8');
   return article?readPage(url,text):parseSearch(url.hostname,text);
 }
-async function publicBytes(url:URL,article:boolean,image:boolean){
+async function publicBytes(url:URL,article:boolean,image:boolean,video?:AbortSignal){
   const gateway=process.env.PUBLIKATOR_SEARCH_GATEWAY;
   if(gateway && (isIP(gateway)!==4 || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(gateway)))throw Error('gateway');
   const ip=gateway||(await dns.lookup(url.hostname,{family:4})).address;
   if(!gateway&&(!isIP(ip)||/^(?:0|10|127|192\.0\.0|192\.0\.2|192\.88\.99|198\.1[89]|198\.51\.100|203\.0\.113|169\.254|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|22[4-9]|23\d|24\d|25[0-5])\./.test(ip)))throw Error('address');
   const dispatcher=new Agent({connect:{lookup:((_host:string,options:any,cb:any)=>options.all?cb(null,[{address:ip,family:4}]):cb(null,ip,4)) as any}});
   try{
-    const r=await request(url,{dispatcher,method:'GET',maxRedirections:0,signal:AbortSignal.timeout(10000),
-      headers:{'user-agent':'Publikator/1.0 (+https://github.com/spikeal8-maker/Publikator)','accept-encoding':'identity',accept:image?'image/png,image/jpeg,image/webp':'application/rss+xml,application/json,text/html'}});
+    const r=await request(url,{dispatcher,method:'GET',maxRedirections:0,signal:video?AbortSignal.any([video,AbortSignal.timeout(60000)]):AbortSignal.timeout(10000),
+      headers:{'user-agent':'Publikator/1.0 (+https://github.com/spikeal8-maker/Publikator)','accept-encoding':'identity',accept:video?'video/mp4,application/octet-stream':image?'image/png,image/jpeg,image/webp':'application/rss+xml,application/json,text/html'}});
     if(article&&[301,302,303,307,308].includes(r.statusCode)&&typeof r.headers.location==='string'){
       discardWebBody(r.body);throw new Moved(site(new URL(r.headers.location,url).href));
     }
@@ -105,7 +110,7 @@ async function publicBytes(url:URL,article:boolean,image:boolean){
     const chunks:Buffer[]=[];let total=0;
     for await(const part of r.body){
       total+=part.length;
-      if(total>(image?12:1)*1024*1024){discardWebBody(r.body);throw Error('limit');}
+      if(total>(video?48:image?12:1)*1024*1024){discardWebBody(r.body);throw Error('limit');}
       chunks.push(Buffer.from(part));
     }
     return Buffer.concat(chunks);

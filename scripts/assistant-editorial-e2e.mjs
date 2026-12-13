@@ -77,6 +77,14 @@ try{
   assert.equal((await app.inject('/api/assistant/generated/'+media.media[0].id)).statusCode,401);
   assert.equal(db.prepare('SELECT count(*) n FROM media WHERE post_id=?').get(media.postId).n,1);
   assert.equal(db.prepare('SELECT account_id FROM post_targets WHERE post_id=? AND enabled=1').get(media.postId).account_id,accountIds[0]);
+  const {execFileSync}=await import('node:child_process');
+  const sound=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=300:duration=1','-f','mp3','pipe:1']);
+  const voice=await editorial(actor,{...input,idempotencyKey:'test-3',message:'Озвучь пост для Техно завтра в 15:10'},run,undefined,undefined,{
+    ...services,catalog:async()=>({models:[{connectionId:'test',revision:1,kind:'speech',model:'microsoft/mai-voice-2-flash',description:'Голос'}]}),
+    studio:async()=>({type:'speech',mime:'audio/mpeg',data:sound.toString('base64')})
+  });
+  assert.ok(voice.scheduled&&voice.attached,JSON.stringify(voice));
+  assert.equal(db.prepare("SELECT count(*) n FROM media WHERE post_id=? AND mime_type='video/mp4' AND audio_codec='aac'").get(voice.postId).n,1);
   const thread=(await browser('POST','/api/assistant/threads',{})).json();
   assert.equal((await browser('POST','/api/assistant/runs',{threadId:thread.id,connectionId:connection.id,message:input.message,editorial:{confirmCosts:true},idempotencyKey:'deny',allowWrites:false})).statusCode,403);
   chrome=await chromium.launch({channel:'chrome',headless:true});
@@ -88,7 +96,7 @@ try{
   await page.locator('#editorial-info').waitFor();
   await page.locator('#message-input').press('Enter');
   await page.locator('#messages').getByText(/В календаре на/).waitFor({timeout:9000});
-  assert.equal(db.prepare("SELECT count(*) n FROM posts WHERE status='DRAFT' AND schedule_mode='AT'").get().n,3);
+  assert.equal(db.prepare("SELECT count(*) n FROM posts WHERE status='DRAFT' AND schedule_mode='AT'").get().n,4);
   assert.equal(db.prepare("SELECT count(*) n FROM posts WHERE status!='DRAFT'").get().n,0);
   console.log('Editorial browser, SDK, media, calendar PASS');
 }finally{
