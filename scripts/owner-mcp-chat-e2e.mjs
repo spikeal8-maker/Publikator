@@ -61,6 +61,30 @@ try{
   for(const auth of ['Bearer pk_'+crypto.randomBytes(32).toString('base64url'),'Bearer pak1_'+crypto.randomBytes(32).toString('base64url')])assert.equal((await app.inject({method:'POST',url:'/mcp',headers:{host:new URL(origin).host,authorization:auth},payload:{jsonrpc:'2.0',id:1,method:'tools/list'}})).statusCode,401);check('limited legacy and agent keys do not become administrators');
   assert.equal((await app.inject({method:'GET',url:'/mcp',headers:{host:new URL(origin).host}})).statusCode,401);check('/mcp is protected transport, not HTML');
   assert.equal((await app.inject({method:'POST',url:'/mcp',headers:{host:new URL(origin).host,authorization:'Bearer '+created.token,origin:'https://foreign.invalid'},payload:{jsonrpc:'2.0',id:1,method:'tools/list'}})).statusCode,403);check('MCP rejects foreign Origin');
+  // ChatGPT sends a named call on the modern transport, independently of initialize.
+  const modernCall = (headerName) => app.inject({
+    method:'POST', url:'/mcp',
+    headers:{
+      host:new URL(origin).host, authorization:'Bearer '+created.token,
+      'content-type':'application/json', accept:'application/json, text/event-stream',
+      'mcp-protocol-version':'2026-07-28','mcp-method':'tools/call',
+      ...(headerName ? {'mcp-name':headerName} : {})
+    },
+    payload:{jsonrpc:'2.0',id:358,method:'tools/call',params:{
+      name:'publikator_list_projects',arguments:{},
+      _meta:{
+        'io.modelcontextprotocol/protocolVersion':'2026-07-28',
+        'io.modelcontextprotocol/clientInfo':{name:'owner-read-test',version:'1.0.0'},
+        'io.modelcontextprotocol/clientCapabilities':{}
+      }
+    }}
+  });
+  const namedRead = await modernCall('publikator_list_projects');
+  assert.equal(namedRead.statusCode,200,namedRead.body.slice(0,350));
+  assert.ok(namedRead.body.includes(projectId),namedRead.body.slice(0,350));
+  assert.equal((await modernCall('publikator_list_posts')).statusCode,400);
+  assert.equal((await modernCall()).statusCode,400);
+  check('OWNER-MCP-NAME forwards Mcp-Name and SDK rejects absent or mismatched names');
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{authorization:'Bearer '+created.token}}}));
   const tools=await client.listTools();assert.ok(tools.tools.some(t=>t.name==='publikator_publish_now'));assert.ok(tools.tools.some(t=>t.name==='publikator_call_operation'));assert.ok(tools.tools.length>=18);check('actual official SDK client discovers protected MCP tools');
   assert.equal((await app.inject('/api/assistant/console/status')).statusCode,401);
