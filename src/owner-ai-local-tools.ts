@@ -46,7 +46,10 @@ async function request(base:string,path:string,body?:object,png=false):Promise<a
   }
 }
 function plain(v:unknown,limit:number){return typeof v==='string'?v.replace(/<[^>]{0,256}>/g,' ').replace(/\s+/gu,' ').trim().slice(0,limit):'';}
-export function searchEvidence(data:any){
+export function searchEvidence(data:any,request=''){
+  const engines=['Bing','DuckDuckGo','Википедия'];
+  const missing=engines.filter((_,i)=>Array.isArray(data?.unresponsive_engines)&&data.unresponsive_engines.includes(i));
+  const reason=missing.length?'Нет ответа от '+missing.join(', ')+'. ':'';
   if(!Array.isArray(data?.results))return problem('Поисковый сервис вернул неверный формат.');
   const sources:{url:string,title:string}[]=[],text:string[]=[];
   for(const entry of data.results.slice(0,48)){
@@ -61,10 +64,15 @@ export function searchEvidence(data:any){
     text.push([sources.length+'. '+title,plain(entry.content,data.results.length===1?15000:760),u.href].join('\n'));
     if(sources.length>=6)break;
   }
-  if(!sources.length)return problem(data.results.length?'Поиск не вернул подходящих публичных страниц.':
+  if(!sources.length)return problem(reason+(data.results.length?'Поиск не вернул подходящих публичных страниц.':
     data.received?'Нет совпадений по теме. Уточните запрос или вставьте ссылку на статью.':
-    data.unresponsive_engines?.length?'Поисковые системы не ответили.':'По запросу ничего не найдено.',422);
-  return {type:'search',text:text.join('\n\n').slice(0,19500),sources,partial:Boolean(data.unresponsive_engines?.length)};
+    data.unresponsive_engines?.length?'Поисковые системы не ответили.':'По запросу ничего не найдено.')+' Вставьте ссылку на статью или выберите поиск Polza AI.',422);
+  const wikiOnly=sources.every(s=>/(^|\.)wikipedia\.org$/i.test(new URL(s.url).hostname));
+  const direct=/^https:\/\//i.test(request.trim());
+  const current=/(?:последн\S*\s+новост|свеж\S*\s+(?:новост|данн|событ|информац|цен)|актуальн\S*\s+(?:новост|данн|цен|курс|информац)|новости\s+(?:за|на|сегодня)|прямо сейчас|сегодняшн\S*\s+(?:курс|новост|цен))/iu.test(request);
+  const note=(reason+(wikiOnly&&!direct?'Найдены только статьи Википедии. Это справочные материалы.':'')).trim();
+  if(current&&wikiOnly&&!direct)return problem(note+' Для актуальной публикации нужна свежая статья. Вставьте её HTTPS-ссылку или выберите поиск Polza AI.',422);
+  return {type:'search',...(note?{note}:{}),text:text.join('\n\n').slice(0,19500),sources,partial:Boolean(data.unresponsive_engines?.length)};
 }
 function graph(name:string,prompt:string,prefix:string){
   return {
@@ -90,7 +98,7 @@ export async function runLocal(owner:string,value:unknown,send=request,search=se
       const input=boundedString(b.prompt,'запрос',2000);
       if(!input.startsWith('https://')&&input.length>500)return problem('Сократите запрос до 500 символов.',400);
       const data=await search(input).catch(()=>problem('Не удалось прочитать страницу. Укажите общедоступный HTTPS-адрес текстовой статьи.'));
-      return searchEvidence(data);
+      return searchEvidence(data,input);
     }
     if(!c.image||!c.name||!['image','status'].includes(b.action))return problem('Локальный инструмент не настроен.',409);
     for(const [key,item] of jobs)if(item.expires<Date.now())jobs.delete(key);
