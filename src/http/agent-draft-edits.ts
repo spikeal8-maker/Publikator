@@ -138,8 +138,8 @@ function generatedSnapshot(agentId:string, post:StoredPost) {
   const source=JSON.parse(receipt.result_json) as ReceiptResult;
   if(source.postId!==post.id||source.status!=='DRAFT'||!Number.isSafeInteger(source.contentVersion)||
      source.contentVersion>post.content_version)return null;
-  const original=readRevision(post.id,source.contentVersion,'MEDIA');
-  const latest=readRevision(post.id,post.content_version,'MEDIA');
+  const original=readRevision(post.id,source.contentVersion,post.content_format);
+  const latest=readRevision(post.id,post.content_version,post.content_format);
   if(!JSON.parse(original.media_json).length||original.media_json!==latest.media_json||
      original.content_media_json!==latest.content_media_json)return null;
   return original;
@@ -165,7 +165,7 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
       'WHERE p.id=? AND o.agent_id=?'
     ].join(' ')).get(postId, principal.agentId) as StoredPost | undefined;
     if (!post) deny('RESOURCE_NOT_FOUND', 404, 'Черновик недоступен.');
-    const generated=origin==='MCP'&&post.content_format==='MEDIA'&&principal.agentId===process.env.PUBLIKATOR_CHATGPT_AGENT_ID
+    const generated=origin==='MCP'&&['IMAGE','VIDEO'].includes(post.content_format)&&principal.agentId===process.env.PUBLIKATOR_CHATGPT_AGENT_ID
       ?generatedSnapshot(principal.agentId,post):null;
     if(generated)assertEffectiveAgentGrant({...principal,postId,projectId:post.project_id,requiredScope:'posts:read'});
     if (post.source_type !== 'agent-api' || post.status !== 'DRAFT'

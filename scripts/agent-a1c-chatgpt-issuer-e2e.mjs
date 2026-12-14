@@ -618,7 +618,7 @@ try {
     assert.ok(!changed.isError,changed.content[0].text);
     const savedCaption=JSON.parse(changed.content[0].text);
     assert.equal(savedCaption.contentVersion,generated.contentVersion+1);
-    assert.equal(savedCaption.contentFormat,'MEDIA');
+    assert.equal(savedCaption.contentFormat,'IMAGE');
     assert.deepEqual(JSON.parse((await changeCaption(caption)).content[0].text),savedCaption);
     assert.equal((await changeCaption({...caption,idempotencyKey:'stale-caption'})).isError,true);
     const latest=JSON.parse((await getPublication(status.postId)).content[0].text);
