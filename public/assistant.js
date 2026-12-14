@@ -54,7 +54,7 @@ function renderGenerated(item,files){
     }
   }
 }
-function renderMessages(messages){flow.reset(messages);const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);if(message.role==='assistant'){renderGenerated(item,message.generated);flow.actions(item,message);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
+function renderMessages(messages){flow.reset(messages);const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));ownerPanel.shortcuts(empty);root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);if(message.role==='assistant'){renderGenerated(item,message.generated);flow.actions(item,message);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
 function renderThreads(){const root=$('threads');root.replaceChildren();for(const thread of threads){const b=element('button',thread.id===threadId?'active':'',thread.title);b.type='button';b.title=thread.title;b.addEventListener('click',guarded(()=>loadThread(thread.id)));root.append(b);}}
 async function refreshThreads(){threads=(await api('/api/assistant/threads')).threads;renderThreads();}
 function setBusy(value){busy=value;$('send-message').disabled=value;$('stop-run').hidden=!value;$('run-state').classList.toggle('busy',value);}
@@ -590,6 +590,7 @@ async function sendMessage(event){
   event.preventDefault();
   const message=$('message-input').value.trim();
   if(!message||busy)return;
+  if(!attachments.length&&ownerPanel.route(message)){$('message-input').value='';return;}
   if(!attachments.length&&await flow.publish(message))return;
   if(wantsPortrait(message))return portraitPanel.open();
   await sendTask(message);
@@ -639,5 +640,8 @@ const studio=createStudio({
 const flow=postFlow({api,guarded,input:$('message-input'),enabled:()=>!busy&&!$('allow-writes').disabled&&$('allow-writes').checked});
 const favorites=createFavorites({api,connections:()=>connections,redraw:renderConnections,selectText});
 const portraitPanel=createPortrait({api,toast,submit:sendTask,hasAttachments:()=>!!attachments.length});
-setupAssistantConsole({ api });
+const ownerPanel=setupAssistantConsole({
+  api, openSettings, toolLabels, scopeLabels:chatGPTScopeLabels,
+  selection:()=>({...currentChat(),writes:$('allow-writes').checked&&!$('allow-writes').disabled})
+});
 void boot().catch(error=>toast(error.message,true));

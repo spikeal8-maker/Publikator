@@ -15,7 +15,7 @@ import { config } from '../config.js';
 import { authenticateOwnerKey, createOwnerAutomationKey, listOwnerAutomationKeys, revokeOwnerAutomationKey, sessionActor, safeOutput, OwnerAutomationError, objectValue, boundedString, type OwnerActor } from '../owner-automation.js';
 import { ownerMutationOriginMatches } from './security.js';
 import { listAiConnections, saveAiConnection, saveVerifiedAiConnection, getAiConnection, listAiModels, discoverAiModels, updateAiConnectionAccess } from '../owner-ai-providers.js';
-import { createAiThread, listAiThreads, getAiThread, startAiRun, getAiRun, stopAiRun, testAiConnection, recoverInterruptedAiRuns, stopAllAiRuns } from '../owner-ai-chat.js';
+import { availableChatTools, createAiThread, listAiThreads, getAiThread, startAiRun, getAiRun, stopAiRun, testAiConnection, recoverInterruptedAiRuns, stopAllAiRuns } from '../owner-ai-chat.js';
 import { generatedFile, stageOwnerUpload, cleanupOwnerUploads } from '../owner-ai-uploads.js';
 import type { createOwnerTools } from '../owner-tools.js';
 
@@ -35,7 +35,7 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
   db.prepare("UPDATE owner_ai_uploads SET state='BROKEN' WHERE state='WRITING'").run();
   await cleanupOwnerUploads();
   app.addHook('onClose',async()=>{await stopAllAiRuns();});
-  app.get('/api/assistant/status',async(req,reply)=>{try{owner(req);return {enabled:true,role:'OWNER_ADMIN',mcpPath:'/mcp',mcpUrl:(config.publicBaseUrl||'http://127.0.0.1:8080')+'/mcp',authentication:'owner-issued bearer key',oauthAvailable:Boolean(chatgpt),chatgptMcpUrl:chatgpt?.url??null,chatgptAgentId:chatgpt?.agentId??null,tools:registry.tools.map(t=>({name:t.name,description:t.description,readOnly:t.readOnly})),operationCount:registry.operations.size,cloudClientConnectionVerified:false};}catch(e){return fail(reply,e);}});
+  app.get('/api/assistant/status',async(req,reply)=>{try{owner(req);return {enabled:true,role:'OWNER_ADMIN',mcpPath:'/mcp',mcpUrl:(config.publicBaseUrl||'http://127.0.0.1:8080')+'/mcp',authentication:'owner-issued bearer key',oauthAvailable:Boolean(chatgpt),chatgptMcpUrl:chatgpt?.url??null,chatgptAgentId:chatgpt?.agentId??null,tools:registry.tools.map(t=>({name:t.name,description:t.description,readOnly:t.readOnly})),chatTools:availableChatTools(registry,true).map(t=>t.name),operationCount:registry.operations.size,cloudClientConnectionVerified:false};}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/connections',async(req,reply)=>{try{const a=owner(req);return {connections:listAiConnections(a.ownerId)};}catch(e){return fail(reply,e);}});
   app.get<{Params:{id:string}}>('/api/assistant/generated/:id',async(req,reply)=>{
     try{

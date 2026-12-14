@@ -60,6 +60,9 @@ try{
   const login=await context.request.post(base+'/api/auth/login',{headers:{origin:base},data:{username:'owner',password:'browser-owner-fixture-20261104'}});assert.equal(login.status(),200,await login.text());
   await page.goto(base+'/assistant.html');await page.locator('#shell').waitFor({state:'visible'});assert.match(await page.locator('#connection-state').innerText(),/MCP/);pass('authenticated assistant page loads');
   await page.getByRole('button', { name:'Консоль',exact:true }).click();
+  await page.locator('#console-overview').getByText('Отправка публикаций',{exact:true}).waitFor();
+  assert.equal(await page.locator('#console-output').isVisible(),false);
+  await page.locator('#console-raw summary').click();
   await page.locator('#console-output').getByText('schemaVersion', { exact:false }).waitFor();
   const consoleData=JSON.parse(await page.locator('#console-output').innerText());
   assert.equal(consoleData.service,'publikator');

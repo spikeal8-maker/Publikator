@@ -156,11 +156,13 @@
   <div class="dialog-head"><h2 id="console-title">Консоль Publikator</h2><form method="dialog"><button aria-label="Закрыть консоль">✕</button></form></div>
   <div class="dialog-body">
     <div class="buttons">
-      <button type="button" id="console-status">Статус Publikator</button>
+      <button type="button" id="console-status">Сводка</button>
+      <button type="button" id="console-permissions">Модели и доступы</button>
       <button type="button" id="console-actions">Последние действия</button>
     </div>
     <p id="console-feedback" role="status"></p>
-    <pre id="console-output" class="console-output" aria-label="Результат операции"></pre>
+    <section id="console-overview" aria-label="Состояние Публикатора"></section>
+    <details id="console-raw"><summary>Технические данные</summary><pre id="console-output" class="console-output" aria-label="Результат операции"></pre></details>
     <details class="settings-section">
       <summary>Подготовить задачу в GitHub</summary>
       <form id="console-change-form">
