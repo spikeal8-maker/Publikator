@@ -1,3 +1,5 @@
+import { readCapabilityProfile } from './social-credential-capability.js';
+import { previewAccess } from './preview-access.js';
 import { db, type Platform } from './db.js';
 import type { ContentFormat, PublicationKind } from './domain/content-domain.js';
 import { getTargetRendition, resolveTargetRendition, type CanonicalRendition } from './delivery-foundation.js';
@@ -42,6 +44,7 @@ export type PlatformPreview = {
   captionPlacement: 'above' | 'below' | 'overlay';
   verticalSafeZone: boolean;
   issues: PlatformPreviewIssue[];
+  access: ReturnType<typeof previewAccess>;
 };
 
 const captionPlacement: Record<Platform, PlatformPreview['captionPlacement']> = {
@@ -182,7 +185,15 @@ export function platformPreviews(postId: string): PlatformPreview[] {
       contentFormat: targetFormat
     }).map((issue) => ({ ...issue, severity: 'error' as const })));
     issues.push(...verticalAspectWarning(resolved.publicationKind, targetFormat, targetItems));
+    const format = resolved.publicationKind === 'STORY' ? 'STORY' : resolved.publicationKind === 'SHORT' ? 'SHORT'
+      : publishMedia.length > 1 ? 'CAROUSEL' : publishMedia.some(m => m.mime_type.startsWith('video/')) ? 'VIDEO'
+      : publishMedia.length ? 'IMAGE' : 'TEXT';
+    const access = previewAccess(readCapabilityProfile(target.account_id), format);
+    if (target.enabled && ['BLOCKED','SETUP_REQUIRED'].includes(access.state)) {
+      issues.push({severity:'error', code:access.code, message:access.message});
+    }
     return {
+      access,
       targetId: target.id,
       accountId: target.account_id,
       accountName: target.account_name,

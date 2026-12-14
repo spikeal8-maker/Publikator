@@ -70,6 +70,8 @@ assert.equal(telegram.captionPlacement, 'below');
 assert.deepEqual(telegram.media.filter((item) => item.role !== 'poster').map((item) => item.id), [second, first]);
 assert.equal(telegram.mediaCount, 2);
 assert.equal(telegram.issues.length, 0);
+assert.equal(telegram.access.format,'CAROUSEL');
+assert.equal(telegram.access.state,'UNKNOWN');
 
 const storyPost = await createPost('Story preview');
 const storyImage = addImage(storyPost.id, 'story.jpg', 1000, 1200, 0);
