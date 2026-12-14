@@ -699,7 +699,7 @@ jobs:
           node scripts/backup-v20-agent-oauth-storage-e2e.mjs
           node scripts/agent-a1c-oauth-compatibility-e2e.mjs scripts/fixtures/oauth-compatibility --sqlite
 
-      - name: AI-MCP ChatGPT cross-site OAuth, scoped editorial tasks, refresh and approved media import
+      - name: AI-MCP OWNER-OVERVIEW ChatGPT cross-site OAuth, scoped editorial tasks, refresh and approved media import
         run: node scripts/agent-a1c-chatgpt-issuer-e2e.mjs
 
       - name: Schema 21 model tool policy and canonical backup

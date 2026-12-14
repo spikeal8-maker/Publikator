@@ -59,8 +59,11 @@ export function stopAiRun(ownerId:string,runId:string):any {
 export function recoverInterruptedAiRuns():void {
   db.prepare("UPDATE owner_ai_runs SET status='INTERRUPTED',current_operation=NULL,updated_at=? WHERE status='RUNNING'").run(nowIso());
 }
+export function availableChatTools(registry:Registry,allowWrites:boolean) {
+  return registry.tools.filter(t=>(allowWrites||t.readOnly)&&!['publikator_prepare_publication','publikator_upload_small_media','publikator_begin_media_upload','publikator_append_media_chunk','publikator_finalize_media_upload'].includes(t.name));
+}
 function toolFunctions(registry:Registry,allowWrites:boolean):any[] {
-  return registry.tools.filter(t=>(allowWrites||t.readOnly)&&!['publikator_prepare_publication','publikator_upload_small_media','publikator_begin_media_upload','publikator_append_media_chunk','publikator_finalize_media_upload'].includes(t.name)).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:z.toJSONSchema(t.schema,{target:'draft-7'})}}));
+  return availableChatTools(registry,allowWrites).map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:z.toJSONSchema(t.schema,{target:'draft-7'})}}));
 }
 function cleanMessages(messages:any[]):any[] {
   let start=0;

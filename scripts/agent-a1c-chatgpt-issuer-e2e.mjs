@@ -629,6 +629,15 @@ try {
     await client.close();
   }
   await page.goto(origin + '/assistant.html');
+  const overview=page.locator('#console-overview');
+  await page.locator('#console-open').click();
+  await overview.getByText('Запросы к ИИ за сутки').waitFor({timeout:6500});
+  await page.locator('#console-permissions').click();
+  await overview.getByText('Подготовка постов через MCP').waitFor({timeout:6500});
+  const before=await overview.innerText();
+  assert.ok(before.includes(accountId)&&!before.includes(deniedAccount));
+  assert.ok(!before.includes(canary)&&before.includes('Генерация через ChatGPT выключена'));
+  await page.getByRole('button',{name:'Закрыть консоль'}).click();
   await page.locator('#settings-open').click();
   await page.getByRole('tab', { name: 'MCP', exact: true }).click();
   await page.getByRole('button', { name: 'Проверить адрес', exact: true }).click();
@@ -644,6 +653,11 @@ try {
   assert.equal((await savedGrant).status(), 200);
   const nextScopes = db.prepare('SELECT scope_ids_json FROM agent_grants WHERE agent_id=?').get(agentId);
   assert.deepEqual(JSON.parse(nextScopes.scope_ids_json).sort(), ['accounts:read', 'media:import', 'posts:read', 'projects:read', 'sources:read']);
+  await page.keyboard.press('Escape');
+  await page.locator('#message-input').fill('/доступы');
+  await page.locator('#message-input').press('Enter');
+  await overview.getByText('Нет права создавать черновики.').waitFor({timeout:6500});
+  await page.getByRole('button',{name:'Закрыть консоль'}).click();
   const revoked = await fixtureFetch(resource, { method: 'POST',
     headers: { ...headers, Authorization: bearer }, body: JSON.stringify(initialize) });
   assert.equal(revoked.status, 401);
