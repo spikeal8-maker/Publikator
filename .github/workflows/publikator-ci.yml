@@ -80,6 +80,9 @@ jobs:
       - name: MIXED-MEDIA-001 ordered photo and video normal service publishing
         run: node scripts/mixed-media-001-e2e.mjs
 
+      - name: WORKSPACE-316 QUICK-UPLOAD responsive operator routes and assistant
+        run: node scripts/workspace-layout-e2e.mjs
+
       - name: COMPOSER-317 cover formats, photo crop and draft editing
         run: node scripts/composer-cover-e2e.mjs
 
@@ -420,9 +423,6 @@ jobs:
 
       - name: CX3-PREVIEW-RACE-001 inspector event lifecycle after delayed load
         run: node scripts/cx3-preview-open-race-e2e.mjs
-
-      - name: WORKSPACE-316 responsive operator routes and assistant
-        run: node scripts/workspace-layout-e2e.mjs
 
       - name: VISUAL-001 compact Overview and help in real Chrome
         run: node scripts/visual-001-overview-e2e.mjs

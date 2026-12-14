@@ -680,7 +680,7 @@ try {
   await page.locator('[data-template-section="reusable-blocks"]').waitFor({ state: 'visible' });
   const reusableSection=page.locator('[data-template-section="reusable-blocks"]');
   const reusableHeaders=await reusableSection.locator('thead th').allTextContents();
-  assert.deepEqual(reusableHeaders,['Название','Key','Проект','Тип','Превью текста','Изменён','Действия']);
+  assert.deepEqual(reusableHeaders,['Название','Код шаблона','Проект','Тип','Превью текста','Изменён','Действия']);
   for(const [name,label] of [
     ['Browser Snippet','Фрагмент'],
     ['Browser CTA V1','CTA'],

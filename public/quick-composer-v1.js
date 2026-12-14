@@ -143,7 +143,7 @@ export async function openQuickComposer(options = {}) {
         '<h2 id="qc-title">Создать публикацию</h2></div><button id="qc-close" class="qc-icon-button" type="button" aria-label="Закрыть редактор">×</button></header>' +
       '<div class="qc-main">' +
         '<section class="qc-editor"><label class="qc-label" for="qc-text">Текст публикации</label>' +
-          '<textarea id="qc-text" rows="8" placeholder="Текст можно оставить пустым для поддерживаемых медиапубликаций. Заголовок не нужен." autofocus></textarea>' +
+          '<textarea id="qc-text" rows="8" placeholder="Напишите текст или добавьте фото и видео ниже." autofocus></textarea>' +
           '<span id="qc-recovery-note" class="qc-muted" role="status" aria-live="polite"></span>' +
           '<div id="qc-recovery-warning" class="qc-recovery-warning"><strong>Возможен уже сохранённый черновик</strong>' +
           '<p>Предыдущая операция прервалась. Проверьте список публикаций перед повторной отправкой.</p>' +
@@ -901,10 +901,7 @@ export async function openQuickComposer(options = {}) {
       updateCaptionPreview();
       refreshMediaVariantControls();
     }
-    root.querySelector('#qc-video-file').addEventListener('change', (event) => {
-      const input = event.currentTarget;
-      const file = input.files?.[0];
-      input.value = '';
+    function addVideo(file) {
       if (!file || state.busy || state.finished || state.uncertainPublish) return;
       if (state.pending.length >= 10) { setStatus('Не более 10 вложений вместе с видео.', true); return; }
       if (state.video) {
@@ -912,25 +909,46 @@ export async function openQuickComposer(options = {}) {
         return;
       }
       if (file.type !== 'video/mp4' || !file.name.toLowerCase().endsWith('.mp4') || !file.size) {
-        setStatus('Допустим непустой MP4 с MIME video/mp4. Другие видеоформаты не поддерживаются.', true);
+        setStatus('Выберите видео в формате MP4. Проверьте, что файл не пуст.', true);
         return;
       }
       state.video = { file, url: URL.createObjectURL(file), uploaded: false, remoteId: null };
       markDirty();
       redrawVideo();
       setStatus('Видео MP4 выбрано. Проверьте предпросмотр и сохраните черновик.');
+    }
+    function addSelection(files){
+      if(!files.length)return;
+      const movies=files.filter(f=>f.type==='video/mp4'&&/\.mp4$/i.test(f.name));
+      const photos=files.filter(f=>f.type.startsWith('image/'));
+      if(files.length!==movies.length+photos.length||files.some(f=>!f.size))
+        return setStatus('Выберите непустые файлы изображений или видео MP4.',true);
+      if(movies.length+Number(Boolean(state.video))>1)
+        return setStatus('Можно добавить только одно видео. Выберите один MP4.',true);
+      if(photos.some(f=>f.size>MAX_IMAGE_BYTES))
+        return setStatus('Каждое фото должно быть не больше 50 МБ.',true);
+      if(files.length+state.pending.length+Number(Boolean(state.video))>10)
+        return setStatus('Можно выбрать до 10 вложений, включая одно видео MP4.',true);
+      if(photos.length)addFiles(photos);
+      if(movies.length)addVideo(movies[0]);
+      setStatus('Проверьте вложения, выберите получателей и нажмите «Запланировать» или «Опубликовать сейчас».');
+    }
+    root.querySelector('#qc-video-file').addEventListener('change', (event) => {
+      const file=event.currentTarget.files?.[0];
+      event.currentTarget.value='';
+      addVideo(file);
     });
     root.querySelector('#qc-files').addEventListener('change', (event) => {
       addFiles(Array.from(event.currentTarget.files || []));
       event.currentTarget.value = '';
     });
-    const drop = root.querySelector('#qc-drop');
+    const drop = root.querySelector('#qc-media');
     ['dragenter', 'dragover'].forEach((name) => drop.addEventListener(name, (event) => {
       event.preventDefault(); drop.classList.add('is-dragging');
     }));
     ['dragleave', 'drop'].forEach((name) => drop.addEventListener(name, (event) => {
       event.preventDefault(); drop.classList.remove('is-dragging');
-      if (name === 'drop') addFiles(Array.from(event.dataTransfer?.files || []));
+      if (name === 'drop') addSelection(Array.from(event.dataTransfer?.files || []));
     }));
     // Paste is handled only while the composer is open. Text-only clipboard
     // data is left to the browser, so normal text editing is unaffected.
@@ -1507,6 +1525,11 @@ export async function openQuickComposer(options = {}) {
       setStatus('Материал из чата. Проверьте вложения, выберите получателей и время.');
     } else if(options.assistantMaterial) {
       setStatus('В редакторе уже есть материал. Передача из чата отменена, чтобы сохранить вашу работу.',true);
+    }
+    if(options.initialFiles?.length){
+      if(previous||state.savedId||state.dirty||state.uncertainPublish){
+        setStatus('Восстановлен прежний материал. Файлы не добавлены. Проверьте его и выберите файлы заново.',true);
+      }else addSelection(options.initialFiles);
     }
     text.focus();
   } catch (error) {

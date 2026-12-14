@@ -106,7 +106,7 @@ async function renderEditorialDashboard() {
     if (dashboardTitle.textContent?.trim() !== 'Обзор' || dashboardApp.classList.contains('hidden')) return;
     const platformSummary = data.platformDistribution.length
       ? data.platformDistribution.map((item) => `<span class="dashboard-v3-platform">${dashboardEscape(dashboardPlatforms(item.platform))} · ${Number(item.count)}</span>`).join('')
-      : '<span class="dashboard-v3-platform">Нет запланированных площадок</span>';
+      : '<span class="dashboard-v3-platform">На ближайшие семь дней отправок нет</span>';
     const upcoming = data.weekItems || data.todayItems;
     dashboardView.innerHTML = `<div class="dashboard-v3-root overview-v1">
       <section class="dashboard-v3-panel overview-chart" id="overview-chart" aria-label="Графики публикаций"></section>
@@ -117,12 +117,12 @@ async function renderEditorialDashboard() {
         ${dashboardMetric('Проблемы', data.metrics.problems, data.metrics.problems ? 'нужно ваше внимание' : 'всё в порядке', data.metrics.problems ? 'danger' : 'neutral', 'problems')}
       </div>
       <div class="overview-grid">
-        <section class="dashboard-v3-panel overview-upcoming" id="overview-upcoming"><header><div><h2>Ближайшие публикации</h2><span>Готово к отправке: ${Number(data.metrics.ready || 0)}</span></div>${dashboardHelp('Ближайшие публикации','Материалы с точной датой в ближайшие семь дней. Нажмите на публикацию, чтобы проверить текст, медиа и получателей. Для изменения времени откройте календарь.')}<button type="button" class="overview-calendar">Календарь ↗</button></header><div class="dashboard-v3-list">${dashboardList(upcoming, 'Ближайших публикаций пока нет. Создайте материал и назначьте время.')}</div></section>
+        <section class="dashboard-v3-panel overview-upcoming" id="overview-upcoming"><header><div><h2>Ближайшие публикации</h2><span>Готово к отправке: ${Number(data.metrics.ready || 0)}</span></div>${dashboardHelp('Ближайшие публикации','Материалы с точной датой в ближайшие семь дней. Нажмите на публикацию, чтобы проверить текст, медиа и получателей. Для изменения времени откройте календарь.')}<button type="button" class="overview-calendar">Календарь ↗</button></header><div class="dashboard-v3-list">${dashboardList(upcoming, 'На ближайшие семь дней постов нет. Создайте публикацию и нажмите «Запланировать».')}</div></section>
         <div class="overview-side">
           <section class="dashboard-v3-panel" id="overview-problems"><header><h2>Состояние публикаций</h2>${dashboardHelp('Проблемы','Здесь появляются ошибки отправки и результаты, которые требуют проверки. При неизвестном результате сначала проверьте площадку: повторная отправка может создать дубликат.')}</header>${data.problemItems.length ? dashboardList(data.problemItems,'',item => item.status === 'FAILED' || item.status === 'PARTIAL' ? item.status : 'RECOVERY_NEEDED') : '<div class="overview-clear"><span aria-hidden="true">✓</span><div><strong>Всё в порядке</strong><p>Ошибок отправки нет</p></div></div>'}</section>
           <section class="dashboard-v3-panel"><header><h2>Площадки · 7 дней</h2>${dashboardHelp('Площадки','Количество запланированных отправок по площадкам. Одна публикация для двух площадок учитывается в каждой из них. Это план, а не число подключённых аккаунтов.')}</header><div class="dashboard-v3-platforms">${platformSummary}</div><button type="button" class="overview-sources">Источники и синхронизация ↗</button></section>
         </div>
-        <section class="dashboard-v3-panel overview-review" id="overview-review"><header><div><h2>Требуют внимания</h2><span>Следующий шаг для каждого материала</span></div>${dashboardHelp('Редакционная проверка','Черновики, идеи и материалы на проверке. Откройте карточку, выберите получателей, проверьте текст и вложения, затем сохраните или запланируйте отправку. Без точного времени материал не попадёт в календарь.')}</header><div class="dashboard-v3-list">${dashboardList(data.reviewItems, 'Все материалы проверены.', item => item.editorial_stage)}</div></section>
+        <section class="dashboard-v3-panel overview-review" id="overview-review"><header><div><h2>Требуют внимания</h2><span>Следующий шаг для каждого материала</span></div>${dashboardHelp('Редакционная проверка','Черновики, идеи и материалы на проверке. Откройте карточку, выберите получателей, проверьте текст и вложения, затем сохраните или запланируйте отправку. Без точного времени материал не попадёт в календарь.')}</header><div class="dashboard-v3-list">${dashboardList(data.reviewItems, 'Нет постов, ожидающих проверки.', item => item.editorial_stage)}</div></section>
       </div>
     </div>`;
     const navigate = (id) => document.querySelector(id)?.click();
