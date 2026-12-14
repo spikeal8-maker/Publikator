@@ -87,7 +87,7 @@ jobs:
         run: node scripts/assistant-search-relevance.mjs
       - name: AI-LIVE actual Undici response disposal, redirects and partial results
         run: node scripts/web-search-body-e2e.mjs
-      - name: AI-LOCAL dedicated search and verified ComfyUI outputs
+      - name: AI-LOCAL SEARCH-COVERAGE dedicated search and verified ComfyUI outputs
         run: node scripts/assistant-local-tools-e2e.mjs
       - name: CHAT-RELIABLE favorite models and recovery from local outages
         run: node scripts/assistant-favorites-e2e.mjs

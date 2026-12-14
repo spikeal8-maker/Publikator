@@ -34,6 +34,12 @@ try{
     assert.equal(url.searchParams.get('q'),a.prompt);
     return [{url:'https://example.org/',title:'<b>Сайт</b>',content:'Факт про белые ночи'},{url:'https://example.org/#a'},{url:'https://127.0.0.1/'}];
   }));
+  assert.match(r.note,/DuckDuckGo, Википедия/);
+  const wiki={results:[{url:'https://ru.wikipedia.org/?curid=1',title:'События',content:'Материалы'}],unresponsive_engines:[0,1]};
+  assert.match(searchEvidence(wiki,'история города').note,/Bing, DuckDuckGo.*только статьи Википедии/);
+  assert.throws(()=>searchEvidence(wiki,'последние новости города'),/свежая статья/);
+  assert.equal(searchEvidence({...wiki,unresponsive_engines:[]},wiki.results[0].url).note,undefined);
+  assert.equal(searchEvidence({...wiki,unresponsive_engines:[0]}).note.includes('DuckDuckGo'),false);
   assert.equal(r.sources.length,1);assert.equal(r.sources[0].title,'Сайт');assert.ok(r.partial);
   await assert.rejects(runLocal('owner',{...a,confirm:false}));
   let graph,job,calls=0;

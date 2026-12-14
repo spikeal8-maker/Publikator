@@ -143,6 +143,16 @@ export function createStudio(ctx){
     container.append(button('В сообщение',()=>{if(ctx.insert(read()))root.close();}),
       button('В публикацию',()=>handoff(read())),button('Скачать TXT',()=>download(fileFrom(read(),'txt'))));
   }
+  function offerCloud(){
+    const cloud=ctx.connections().find(c=>c.enabled&&c.provider==='polza');
+    if(!cloud||action!=='search'||picker.value!=='local-search')return;
+    result.hidden=false;
+    result.append(button('Выбрать поиск Polza AI',()=>{
+      picker.value=cloud.id;setModel();
+      say('Запрос ещё не отправлен. Проверьте текст и нажмите «Найти со ссылками». Потребуется подтверждение расходов.');
+      prompt.focus();
+    }));
+  }
   function showResult(data){
     clear();result.hidden=false;
     if(data.type==='pending'){
@@ -161,9 +171,10 @@ export function createStudio(ctx){
       const read=()=>[copy.value,...urls.filter(url=>!copy.value.includes(url))].join('\n').slice(0,20000);
       result.append(button('Обработать моделью',()=>show('rewrite',read())),button('Создать картинку по тексту',()=>show('image',copy.value)));
       actionsForText(result,read);
+      if(data.type==='search'&&(data.partial||data.note))offerCloud();
     } else if(data.url){
       const a=el('a','Открыть файл у провайдера ↗');a.href=data.url;a.target='_blank';a.rel='noopener noreferrer';
-      result.append(a,el('p','Сохраните файл по ссылке, затем добавьте его через «Вложение». Ссылка может действовать ограниченное время.'));
+      result.append(a,el('p','Сохраните файл по ссылке, затем добавьте его через «Фото» или «Видео MP4». Ссылка может действовать ограниченное время.'));
     } else {
       const ext=({'image/jpeg':'jpg','audio/mpeg':'mp3','video/mp4':'mp4'})[data.mime];
       if(!ext)throw new Error('Неизвестный формат.');
@@ -228,11 +239,11 @@ export function createStudio(ctx){
             instruction:'Ответь по источникам со ссылками [1], [2]. Не придумывай факты. '+(text.startsWith('https://')?'Сделай обзор статьи.':'Запрос: '+text),prompt:data.text
           })});
           data.text=answer.text;
-        }catch{data.note='Модель не подготовила ответ. Ниже найденные материалы и ссылки.';}
+        }catch{data.note=(data.note?data.note+' ':'')+'Модель не подготовила ответ. Ниже найденные материалы и ссылки.';}
       }
       showResult(data);
     }
-    catch(error){say(error.message+' Автоматического повтора не будет.');}
+    catch(error){say(error.message+' Автоматического повтора не будет.');if(c.id==='local-search'){clear();offerCloud();}}
     finally{active=false;controls.forEach(e=>e.disabled=false);}
   }
   field('file').onchange=async()=>{
