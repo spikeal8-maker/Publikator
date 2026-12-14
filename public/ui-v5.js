@@ -1,3 +1,4 @@
+import {installWorkspaceActions} from './workspace-actions.js';
 const UI_ROUTE_META = {
   '/overview': { key: 'overview', group: 'Работа', title: 'Обзор', subtitle: 'Редакционная картина: что выходит сегодня, что готово и где требуется внимание.' },
   '/calendar': { key: 'calendar', group: 'Работа', title: 'Календарь', subtitle: 'Визуальное расписание публикаций по датам и времени.' },
@@ -94,7 +95,7 @@ function uiDecorateNav() {
     const meta = button.dataset.route ? UI_ROUTE_META[button.dataset.route] : null;
     const key = meta?.key || ({ 'assistant-nav': 'assistant', 'account-nav': 'account', logout: 'logout' })[button.id] || 'overview';
     button.innerHTML = `<span class="nav-icon">${uiSvg(UI_ICON[key] || UI_ICON.overview)}</span><span class="nav-label">${label}</span>`;
-    button.title = label;
+    button.title = meta ? label+' · '+meta.subtitle : label;
   });
 }
 
@@ -130,6 +131,7 @@ function uiEnsureHeader() {
     quick.textContent = '+';
     quick.onclick = () => document.querySelector('#quick-compose-nav').click();
     header.append(quick);
+    installWorkspaceActions(header,quick);
   }
 }
 
@@ -225,9 +227,9 @@ function uiProjectsPage() {
   const toolbar = document.querySelector('#view .toolbar');
   const table = document.querySelector('#view table.table');
   if (!toolbar || !table) return;
-  uiToolbarCopy(toolbar, 'Рабочие проекты', 'Проект отделяет собственный контент и очередь публикаций от остальных направлений.');
+  uiToolbarCopy(toolbar, 'Рабочие проекты', 'Объедините посты по темам и выберите для каждого проекта свои каналы.');
   const button = document.querySelector('#new-project');
-  if (button) button.textContent = '+ Новый проект';
+  if (button && button.textContent!=='+ Новый проект') button.textContent = '+ Новый проект';
   if (!toolbar.querySelector('.ui-count-pill')) {
     const count = [...table.querySelectorAll('tbody tr')].filter((row) => !row.querySelector('td[colspan]')).length;
     const pill = document.createElement('span');
@@ -241,13 +243,13 @@ function uiSchedulePage() {
   const toolbar = document.querySelector('#view .toolbar');
   const table = document.querySelector('#view table.table');
   if (!toolbar || !table) return;
-  uiToolbarCopy(toolbar, 'Автоматические публикации', 'Publikator берёт следующий материал со статусом «Готово» из очереди выбранного проекта.');
+  uiToolbarCopy(toolbar, 'Автоматические публикации', 'В выбранные дни и часы выходит следующий готовый пост из очереди проекта. Для разовой отправки выберите дату в календаре.');
   const button = document.querySelector('#new-slot');
-  if (button) button.textContent = '+ Добавить время';
+  if (button && button.textContent!=='+ Добавить время') button.textContent = '+ Добавить время';
   const headers = table.querySelectorAll('thead th');
-  if (headers[3]) headers[3].textContent = 'Часовой пояс';
+  if (headers[3] && headers[3].textContent!=='Часовой пояс') headers[3].textContent = 'Часовой пояс';
   const empty = table.querySelector('tbody td[colspan]');
-  if (empty) empty.textContent = 'Правил автоматической публикации пока нет.';
+  if (empty && empty.textContent!=='Правил автоматической публикации пока нет.') empty.textContent = 'Правил автоматической публикации пока нет.';
   const weekdays = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
   table.querySelectorAll('tbody tr').forEach((row) => {
     const cell = row.children[1];

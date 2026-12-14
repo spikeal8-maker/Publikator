@@ -658,7 +658,7 @@ async function applySourceFile() {
     result.innerHTML = '<div class="operator-result error">После изменения файла или ID источника выполните preview заново.</div>';
     return;
   }
-  if (!window.confirm('Применить проверенную таблицу? Новые записи создаются как DRAFT; автоматической публикации наружу не будет.')) return;
+  if (!window.confirm('Применить проверенную таблицу? Новые записи сохранятся как черновики без отправки.')) return;
   apply.disabled = true;
   result.innerHTML = '<div class="operator-result">Применяю проверенный источник…</div>';
   try {
@@ -680,7 +680,7 @@ async function applySourceFile() {
 
 
 const INTEGRATION_API_UI_SCOPES = [
-  ['content:draft:write', 'Создание и редактирование DRAFT'],
+  ['content:draft:write', 'Создание и редактирование черновиков'],
   ['content:read', 'Чтение Integration API публикаций'],
   ['schedule:write', 'Изменение расписания'],
   ['approval:request', 'Отправка на проверку']
@@ -905,10 +905,10 @@ async function renderTemplateEditor(templateId = null) {
     const selectedTargets = new Set(template?.targetAccountIds || []);
     const useProjectDefaults = template?.targetAccountIds === null || !template;
     operatorView.innerHTML = `<div class="operator-page">
-      <div class="operator-page-head"><div><h2>${template ? 'Редактировать шаблон' : 'Новый шаблон'}</h2><p>Шаблон хранит снимок текста и настроек. Созданная публикация дальше живёт независимо.</p></div><button id="operator-template-back" class="secondary" type="button">К шаблонам</button></div>
+      <div class="operator-page-head"><div><h2>${template ? 'Редактировать шаблон' : 'Новый шаблон'}</h2><p>Редактирование шаблона не меняет уже созданные публикации.</p></div><button id="operator-template-back" class="secondary" type="button">К шаблонам</button></div>
       <form id="operator-template-form" class="operator-form">
         <label>Название<input name="name" required value="${operatorEsc(template?.name || '')}" placeholder="Например: Анонс урока"></label>
-        <label>Key<input name="key" required pattern="[A-Za-z0-9._:-]{1,128}" value="${operatorEsc(template?.key || '')}" placeholder="lesson-announcement"><span class="operator-field-help">Стабильный ключ для будущих интеграций.</span></label>
+        <label>Код шаблона<input name="key" required pattern="[A-Za-z0-9._:-]{1,128}" value="${operatorEsc(template?.key || '')}" placeholder="lesson-announcement"><span class="operator-field-help">Стабильный ключ для будущих интеграций.</span></label>
         <label>Проект<select name="projectId">${projects.map((project) => `<option value="${operatorEsc(project.id)}" ${template?.projectId === project.id ? 'selected' : ''}>${operatorEsc(project.name)}</option>`).join('')}</select></label>
         <label>Тип публикации<select name="publicationKind"><option value="FEED">Пост / FEED</option><option value="SHORT" ${template?.publicationKind === 'SHORT' ? 'selected' : ''}>Короткое видео / SHORT</option><option value="STORY" ${template?.publicationKind === 'STORY' ? 'selected' : ''}>История / STORY</option></select></label>
         <label>Формат<select name="contentFormat"><option value="TEXT_ONLY">Только текст</option><option value="IMAGE" ${!template || template?.contentFormat === 'IMAGE' ? 'selected' : ''}>Изображение</option><option value="CAROUSEL" ${template?.contentFormat === 'CAROUSEL' ? 'selected' : ''}>Карусель</option><option value="VIDEO" ${template?.contentFormat === 'VIDEO' ? 'selected' : ''}>Видео</option><option value="VERTICAL_VIDEO" ${template?.contentFormat === 'VERTICAL_VIDEO' ? 'selected' : ''}>Вертикальное видео</option><option value="STORY_SEQUENCE" ${template?.contentFormat === 'STORY_SEQUENCE' ? 'selected' : ''}>Серия историй</option></select></label>
@@ -977,10 +977,10 @@ async function renderReusableBlockEditor(templateId = null, requestedType = 'SNI
     const meta = REUSABLE_TEMPLATE_META[templateType];
 
     operatorView.innerHTML = `<div class="operator-page">
-      <div class="operator-page-head"><div><h2>${template ? 'Редактировать' : 'Новая'}: ${operatorEsc(meta.label)}</h2><p>Заготовка хранит canonical rich text. После вставки в публикацию это обычная копия текста.</p></div><button id="operator-template-back" class="secondary" type="button">К шаблонам</button></div>
+      <div class="operator-page-head"><div><h2>${template ? 'Редактировать' : 'Новая'}: ${operatorEsc(meta.label)}</h2><p>Текст и форматирование скопируются в пост. Изменения в посте не затронут заготовку.</p></div><button id="operator-template-back" class="secondary" type="button">К шаблонам</button></div>
       <form id="operator-reusable-form" class="operator-form">
         <label>Название<input name="name" required value="${operatorEsc(template?.name || '')}" placeholder="Например: Записаться на курс"></label>
-        <label>Key<input name="key" required pattern="[A-Za-z0-9._:-]{1,128}" value="${operatorEsc(template?.key || '')}" placeholder="course-cta"></label>
+        <label>Код шаблона<input name="key" required pattern="[A-Za-z0-9._:-]{1,128}" value="${operatorEsc(template?.key || '')}" placeholder="course-cta"></label>
         <label>Проект<select name="projectId">${projects.map((project) => `<option value="${operatorEsc(project.id)}" ${template?.projectId === project.id ? 'selected' : ''}>${operatorEsc(project.name)}</option>`).join('')}</select></label>
         <label>Тип<input value="${operatorEsc(meta.label)}" disabled></label>
         <div class="full rich-text-field"><span class="rich-text-label">Текст</span><div data-reusable-rich-editor></div></div>
@@ -1032,22 +1032,22 @@ async function renderTemplatesPage() {
     const reusableBlocks = templates.filter((template) => isReusableTemplateType(template.templateType));
 
     operatorView.innerHTML = `<div class="operator-page">
-      <div class="operator-page-head"><div><h2>Шаблоны</h2><p>Создавайте повторно используемые заготовки. При создании публикации текст и настройки копируются снимком.</p></div></div>
+      <div class="operator-page-head"><div><h2>Шаблоны</h2><p>Сохраните текст и настройки для похожих публикаций.</p></div></div>
 
       <section class="operator-section" data-template-section="post-templates">
-        <div class="operator-page-head"><div><h3>Шаблоны публикаций</h3><p>Полные снимки текста и настроек для создания нового DRAFT.</p></div><button id="operator-new-template" class="primary" type="button">+ Новый шаблон</button></div>
-        <table class="table"><thead><tr><th>Название</th><th>Key</th><th>Проект</th><th>Тип</th><th>Площадки</th><th>Изменён</th><th>Действия</th></tr></thead>
-        <tbody>${postTemplates.map((template) => `<tr data-template-id="${operatorEsc(template.id)}"><td><strong>${operatorEsc(template.name)}</strong></td><td>${operatorEsc(template.key)}</td><td>${operatorEsc(template.projectName || template.projectId)}</td><td>POST</td><td class="small">${operatorEsc(templateTargetSummary(template, accountsById))}</td><td class="small">${operatorEsc(new Date(template.updatedAt).toLocaleString())}</td><td><div class="row-actions"><button class="primary operator-template-create-post" type="button">Создать публикацию</button><button class="secondary operator-template-edit" type="button">Редактировать</button><button class="secondary danger operator-template-delete" type="button">Удалить</button></div></td></tr>`).join('') || '<tr><td colspan="7">Шаблонов пока нет</td></tr>'}</tbody></table>
+        <div class="operator-page-head"><div><h3>Шаблоны публикаций</h3><p>Выберите шаблон, чтобы создать черновик с готовым текстом и настройками.</p></div><button id="operator-new-template" class="primary" type="button">+ Новый шаблон</button></div>
+        <table class="table"><thead><tr><th>Название</th><th>Код шаблона</th><th>Проект</th><th>Тип</th><th>Площадки</th><th>Изменён</th><th>Действия</th></tr></thead>
+        <tbody>${postTemplates.map((template) => `<tr data-template-id="${operatorEsc(template.id)}"><td><strong>${operatorEsc(template.name)}</strong></td><td>${operatorEsc(template.key)}</td><td>${operatorEsc(template.projectName || template.projectId)}</td><td>Публикация</td><td class="small">${operatorEsc(templateTargetSummary(template, accountsById))}</td><td class="small">${operatorEsc(new Date(template.updatedAt).toLocaleString())}</td><td><div class="row-actions"><button class="primary operator-template-create-post" type="button">Создать публикацию</button><button class="secondary operator-template-edit" type="button">Редактировать</button><button class="secondary danger operator-template-delete" type="button">Удалить</button></div></td></tr>`).join('') || '<tr><td colspan="7">Шаблонов пока нет</td></tr>'}</tbody></table>
       </section>
 
       <section class="operator-section" data-template-section="reusable-blocks">
-        <div class="operator-page-head"><div><h3>Заготовки</h3><p>Фрагменты canonical rich text для ручной вставки в основной текст публикации.</p></div><div class="row-actions">
+        <div class="operator-page-head"><div><h3>Заготовки</h3><p>Вставляйте сохранённые подписи, хэштеги и фрагменты текста в редакторе.</p></div><div class="row-actions">
           <button class="secondary operator-new-block" data-template-type="SNIPPET" type="button">+ Фрагмент</button>
           <button class="secondary operator-new-block" data-template-type="CTA" type="button">+ CTA</button>
           <button class="secondary operator-new-block" data-template-type="SIGNATURE" type="button">+ Подпись</button>
           <button class="secondary operator-new-block" data-template-type="HASHTAG_SET" type="button">+ Хэштеги</button>
         </div></div>
-        <table class="table"><thead><tr><th>Название</th><th>Key</th><th>Проект</th><th>Тип</th><th>Превью текста</th><th>Изменён</th><th>Действия</th></tr></thead>
+        <table class="table"><thead><tr><th>Название</th><th>Код шаблона</th><th>Проект</th><th>Тип</th><th>Превью текста</th><th>Изменён</th><th>Действия</th></tr></thead>
         <tbody>${reusableBlocks.map((template) => `<tr data-template-id="${operatorEsc(template.id)}"><td><strong>${operatorEsc(template.name)}</strong></td><td>${operatorEsc(template.key)}</td><td>${operatorEsc(template.projectName || template.projectId)}</td><td>${operatorEsc(REUSABLE_TEMPLATE_META[template.templateType]?.label || template.templateType)}</td><td class="small">${operatorEsc(String(template.bodyPlain || '').slice(0, 160))}</td><td class="small">${operatorEsc(new Date(template.updatedAt).toLocaleString())}</td><td><div class="row-actions"><button class="secondary operator-template-edit" type="button">Редактировать</button><button class="secondary danger operator-template-delete" type="button">Удалить</button></div></td></tr>`).join('') || '<tr><td colspan="7">Заготовок пока нет</td></tr>'}</tbody></table>
       </section>
 

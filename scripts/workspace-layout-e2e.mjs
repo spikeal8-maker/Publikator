@@ -52,6 +52,17 @@ try {
     await page.waitForFunction(() => document.querySelector('#view')?.innerText.trim().length > 0);
     for (const width of [1366,390]) {
       await page.setViewportSize({width,height:800});
+      const tools=page.locator('.workspace-actions');
+      await tools.waitFor();
+      const bounds=await tools.boundingBox();
+      assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1,route+' buttons');
+      await page.locator('#workspace-help').click();
+      const guide=page.locator('#workspace-guide[open]');
+      await guide.waitFor();
+      assert.ok((await guide.locator('p').innerText()).length>25);
+      await page.keyboard.press('Escape');
+      await guide.waitFor({state:'hidden'});
+      await page.setViewportSize({width,height:800});
       const rect = await page.locator('#view').boundingBox();
       assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width + 1, route + ' at ' + width);
     }
@@ -62,6 +73,23 @@ try {
   assert.equal(await page.locator('.ui-mobile-menu').getAttribute('aria-expanded'),'false');
   await page.locator('.workspace-add').click();
   await page.locator('#qc-text').waitFor();
+  await page.locator('#qc-close').click();
+  const before=db.prepare('SELECT count(*) n FROM posts').get().n;
+  const choose=async files=>{
+    const opened=page.waitForEvent('filechooser');
+    await page.locator('#workspace-upload').click();
+    await (await opened).setFiles(files);
+    await page.locator('#qc-text').waitFor();
+  };
+  const mp4={name:'preview.mp4',mimeType:'video/mp4',buffer:Buffer.from('fixture')};
+  await choose([mp4,{...mp4,name:'other.mp4'}]);
+  await page.locator('#qc-status').filter({hasText:/одно видео/}).waitFor();
+  await page.locator('#qc-close').click();
+  const png=await (await import('sharp')).default({create:{width:100,height:100,channels:3,background:'#3455ef'}}).png().toBuffer();
+  await choose([{name:'blue.png',mimeType:'image/png',buffer:png}]);
+  await page.locator('#qc-images img[alt="blue.png"]').waitFor();
+  assert.equal(db.prepare('SELECT count(*) n FROM posts').get().n,before);
+  page.once('dialog',d=>d.accept());
   await page.locator('#qc-close').click();
   await page.goto(base + '/assistant.html');
   await page.locator('#shell:not([hidden])').waitFor();

@@ -159,3 +159,34 @@ html:not([data-page="calendar"]):not([data-page="content"]):not([data-page="over
   .workspace-chat .brand span { display:none; }
   .workspace-chat .brand { font-size:15px; }
 }
+
+#app .workspace-actions{display:flex;align-items:center;gap:6px;flex:none;margin-inline-start:auto}
+#app .workspace-actions input[hidden]{display:none}
+#app .workspace-actions button,#workspace-guide :is(button,a){
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;
+ padding:6px 10px;border:1px solid var(--workspace-line);border-radius:9px;
+ background:white;color:var(--workspace-ink);font:600 13px/1.3 system-ui;cursor:pointer;text-decoration:none}
+#app #workspace-help{width:34px;font-size:16px;border-radius:50%;color:var(--workspace-muted)}
+#app #workspace-upload svg{color:var(--workspace-blue);flex:none}
+#workspace-guide{box-sizing:border-box;width:min(420px,calc(100vw - 28px));border:0;padding:22px;border-radius:16px;background:white;color:var(--workspace-ink);box-shadow:0 20px 70px #141e3433}
+#workspace-guide::backdrop{background:#141e345c}
+#workspace-guide h2{margin:4px 38px 10px 0;font:650 19px/1.25 system-ui}
+#workspace-guide p{margin:0 0 18px;font:14px/1.55 system-ui;color:var(--workspace-muted)}
+#workspace-guide>button{float:right;width:34px;font-size:20px}
+#workspace-guide>div{display:flex;gap:8px;flex-wrap:wrap}
+#workspace-guide>div>:first-child{color:white;background:var(--workspace-blue);border-color:transparent}
+#app .workspace-actions button:hover,#workspace-guide :is(button,a):hover{background:#edf3ff;color:#2146aa}
+#app .workspace-actions button:focus-visible,#workspace-guide :focus-visible{outline:2px solid var(--workspace-blue);outline-offset:2px}
+@media(max-width:900px){
+ #app #workspace-upload span{display:none}
+ #app #workspace-upload{width:34px;padding:0}
+ #app .workspace-actions{gap:4px}
+ #app main>header #page-title{white-space:normal;overflow-wrap:anywhere}
+ #app main>header:has(#legacy-migration-note:not(.hidden)){flex-wrap:wrap;height:auto}
+}
+@media(max-width:420px){
+ #app main>header{gap:4px}
+ #app .workspace-actions{gap:2px}
+ #app main>header #page-title{font-size:15px}
+}
+.qc-overlay #qc-media.is-dragging{outline:2px dashed var(--workspace-blue);outline-offset:3px;background:#edf3ff;border-radius:10px}
