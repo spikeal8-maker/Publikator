@@ -26,7 +26,7 @@ function primaryMedia(preview) {
 }
 
 function mediaElement(item, vertical) {
-  if (!item) return '<div class="platform-preview-empty">Без media</div>';
+  if (!item) return '<div class="platform-preview-empty">Без вложений</div>';
   const cls = vertical ? 'platform-preview-media vertical' : 'platform-preview-media';
   const poster = item.posterUrl ? ` poster="${esc(item.posterUrl)}"` : '';
   const body = item.mimeType?.startsWith('video/')
@@ -45,7 +45,7 @@ function carousel(preview) {
 }
 
 function issueList(preview) {
-  if (!preview.issues?.length) return '<div class="platform-preview-ok">Preflight: OK</div>';
+  if (!preview.issues?.length) return '<div class="platform-preview-ok">Формат без замечаний</div>';
   return `<div class="platform-preview-issues">${preview.issues.map((issue) => `<div class="platform-preview-issue ${esc(issue.severity)}">
     <strong>${issue.severity === 'error' ? 'Ошибка' : issue.severity === 'warning' ? 'Предупреждение' : 'Информация'}</strong>
     <span>${esc(issue.message)}</span>
@@ -90,6 +90,7 @@ function card(preview) {
       <span class="platform-preview-source">${esc(sourceLabel(preview.textSource))}</span>
     </div>
     <div class="platform-preview-client ${vertical ? 'phone' : ''}">${content}${carousel(preview)}</div>
+    ${preview.access && preview.enabled && !preview.issues?.some(x=>x.code===preview.access.code)?'<p>'+esc(preview.access.message)+'</p>':''}
     ${issueList(preview)}
   </article>`;
 }
@@ -97,7 +98,7 @@ function card(preview) {
 function mount(host, postId) {
   if (!host) return () => {};
   let disposed = false;
-  host.innerHTML = '<div class="muted">Загрузка platform previews…</div>';
+  host.innerHTML = '<div class="muted">Загрузка предпросмотра…</div>';
   fetch(`/api/posts/${encodeURIComponent(postId)}/platform-previews`, { credentials: 'same-origin' })
     .then(async (response) => {
       const payload = await response.json().catch(() => ({}));

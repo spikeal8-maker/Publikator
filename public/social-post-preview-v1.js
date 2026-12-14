@@ -61,7 +61,14 @@ export function mountSocialPreview(host,initial=[]){
    else {nav.querySelector('.sp-prev').hidden=true;nav.querySelector('.sp-next').textContent='Смотреть все';nav.querySelector('.sp-next').setAttribute('aria-label','Смотреть все вложения');nav.querySelector('.sp-next').onclick=()=>openLightbox(media,0);}
    content.append(nav);
   }
-  const issues=(selected?.issues||[]).filter(item=>['error','warning'].includes(item.severity));
+  const access=selected?.access;
+  if(access && selected.enabled && access.state!=='READY'){
+   const note=document.createElement('p');
+   note.className='sp-issues';note.setAttribute('role','status');
+   note.textContent=access.message;
+   host.querySelector('.sp-canvas').before(note);
+  }
+  const issues=(selected?.issues||[]).filter(issue=>issue.code!==access?.code).filter(item=>['error','warning'].includes(item.severity));
   if(issues.length){const details=document.createElement('details');details.className='sp-issues';details.innerHTML='<summary>Что проверить · '+issues.length+'</summary>';for(const issue of issues){const p=document.createElement('p');p.textContent=issue.message;details.append(p);}host.append(details);}
   host.querySelector('.sp-help-dismiss').onclick=()=>{host.querySelector('.sp-help').open=false;};
   host.querySelectorAll('[data-account]').forEach(button=>button.onclick=()=>{active=button.dataset.account;slide=0;render();});
@@ -71,14 +78,20 @@ export function mountSocialPreview(host,initial=[]){
  const closeLightbox=()=>{lightbox?.remove();lightbox=null;};
  const openLightbox=(media,index)=>{
   closeLightbox();lightbox=document.createElement('dialog');lightbox.className='sp-lightbox';
-  const draw=()=>{const item=media[index];lightbox.innerHTML=`<div class="sp-lightbox-head"><span>${index+1} из ${media.length}</span><button type="button" class="sp-lightbox-close" aria-label="Закрыть изображение">×</button></div><div class="sp-lightbox-media"></div><div class="sp-lightbox-nav"><button type="button" class="sp-lightbox-prev" ${media.length<2?'disabled':''}>← Назад</button><button type="button" class="sp-lightbox-next" ${media.length<2?'disabled':''}>Далее →</button></div>`;
+  const draw=()=>{const item=media[index];const dimensions=item.width&&item.height?escape(" · "+item.width+" × "+item.height):"";lightbox.innerHTML=`<div class="sp-lightbox-head"><span>${index+1} из ${media.length}${dimensions}</span><button type="button" class="sp-lightbox-close" aria-label="Закрыть изображение">×</button></div><div class="sp-lightbox-media"></div><div class="sp-lightbox-nav"><button type="button" class="sp-lightbox-prev" ${media.length<2?'disabled':''}>← Назад</button><button type="button" class="sp-lightbox-next" ${media.length<2?'disabled':''}>Далее →</button></div>`;
    const el=document.createElement(item.mimeType?.startsWith('video/')?'video':'img');el.src=item.url;if(el.tagName==='VIDEO'){el.controls=true;el.playsInline=true;}else el.alt='Изображение '+(index+1);lightbox.querySelector('.sp-lightbox-media').append(el);
    lightbox.querySelector('.sp-lightbox-close').onclick=closeLightbox;
    lightbox.querySelector('.sp-lightbox-prev').onclick=()=>{index=(index+media.length-1)%media.length;draw();};
    lightbox.querySelector('.sp-lightbox-next').onclick=()=>{index=(index+1)%media.length;draw();};
   };
+  lightbox.onkeydown=event=>{
+   if(event.key==='ArrowRight'||event.key==='ArrowLeft'){
+    event.preventDefault();index=(index+media.length+(event.key==='ArrowRight'?1:-1))%media.length;draw();
+    lightbox.querySelector('.sp-lightbox-close').focus();
+   }
+  };
   draw();document.body.append(lightbox);lightbox.addEventListener('click',event=>{if(event.target===lightbox)closeLightbox();});lightbox.addEventListener('cancel',closeLightbox);lightbox.showModal();
  };
  render();
- return {update(next){rows=next;render();},dispose(){disposed=true;closeLightbox();host.replaceChildren();}};
+ return {update(next){closeLightbox();rows=next;render();},dispose(){disposed=true;closeLightbox();host.replaceChildren();}};
 }
