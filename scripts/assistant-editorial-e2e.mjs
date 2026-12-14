@@ -57,6 +57,16 @@ try{
   const regular=new Client({name:'ordinary',version:'1'});
   await regular.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{authorization:'Bearer '+old.token}}}));
   assert.ok(!(await regular.listTools()).tools.some(t=>t.name==='publikator_prepare_publication'));
+  const costUrl='/api/assistant/keys/'+old.id+'/ai-costs';
+  assert.equal((await browser('PUT',costUrl,{enabled:true})).statusCode,400);
+  assert.equal((await browser('PUT',costUrl,{enabled:true,confirm:true},{origin:'https://elsewhere.invalid'})).statusCode,403);
+  assert.equal((await browser('PUT',costUrl,{enabled:true,confirm:true})).json().enabled,true);
+  assert.ok((await regular.listTools()).tools.some(t=>t.name==='publikator_prepare_publication'));
+  const paidStatus=await regular.callTool({name:'publikator_system_status',arguments:{}});
+  assert.equal(paidStatus.structuredContent.connection.aiCosts,'unlimited');
+  assert.equal((await browser('PUT',costUrl,{enabled:false,confirm:true})).json().enabled,false);
+  assert.ok(!(await regular.listTools()).tools.some(t=>t.name==='publikator_prepare_publication'));
+  assert.ok((await client.listTools()).tools.some(t=>t.name==='publikator_prepare_publication'));
   await regular.close();
   assert.throws(()=>calendarTime('На 31.02.2099 в 10:00'));
   assert.throws(()=>calendarTime('Поставь в календарь в 12:00'));

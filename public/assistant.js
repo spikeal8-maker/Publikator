@@ -569,7 +569,21 @@ async function saveConnection(event) {
     syncModelSave();
   }
 }
-async function refreshKeys(){const keys=(await api('/api/assistant/keys')).keys;const root=$('key-list');root.replaceChildren();for(const k of keys){const row=element('div','key-row');const info=element('div','',k.name+(k.id.startsWith('omk_ai_')?' · с расходами ИИ':''));info.append(element('small','',k.revoked_at?'Отключён':`${k.prefix}… · до ${new Date(k.expires_at).toLocaleDateString('ru-RU')}`));row.append(info);if(!k.revoked_at){const b=element('button','danger','Отозвать');b.type='button';b.addEventListener('click',guarded(async()=>{if(!confirm('Отключить доступ этому боту?'))return;await api('/api/assistant/keys/'+encodeURIComponent(k.id)+'/revoke',{method:'POST',body:'{}'});await refreshKeys();}));row.append(b);}root.append(row);}}
+async function refreshKeys(){const keys=(await api('/api/assistant/keys')).keys;const root=$('key-list');root.replaceChildren();for(const k of keys){const row=element('div','key-row');const info=element('div','',k.name+(k.aiCosts?' · ИИ без суточного лимита':''));info.append(element('small','',k.revoked_at?'Отключён':`${k.prefix}… · до ${new Date(k.expires_at).toLocaleDateString('ru-RU')}`));row.append(info);
+    if(!k.revoked_at&&!k.id.startsWith('omk_ai_')&&Date.parse(k.expires_at)>Date.now()){
+      const toggle=element('button','',k.aiCosts?'Отключить расходы ИИ':'Разрешить расходы ИИ');
+      toggle.type='button';
+      toggle.addEventListener('click',guarded(async()=>{
+        if(!confirm((k.aiCosts?'Остановить новые платные запросы для «':'Разрешить платную генерацию без суточного лимита для «')+k.name+'»? Уже оплаченные заказы сохранятся.'))return;
+        toggle.disabled=true;
+        try{
+          await api('/api/assistant/keys/'+encodeURIComponent(k.id)+'/ai-costs',{method:'PUT',body:JSON.stringify({enabled:!k.aiCosts,confirm:true})});
+          await refreshKeys();
+        }finally{toggle.disabled=false;}
+      }));
+      row.append(toggle);
+    }
+    if(!k.revoked_at){const b=element('button','danger','Отозвать');b.type='button';b.addEventListener('click',guarded(async()=>{if(!confirm('Отключить доступ этому боту?'))return;await api('/api/assistant/keys/'+encodeURIComponent(k.id)+'/revoke',{method:'POST',body:'{}'});await refreshKeys();}));row.append(b);}root.append(row);}}
 const unsent=new Map();
 let uploading=false,submitting=false;
 function syncFileControls(){
