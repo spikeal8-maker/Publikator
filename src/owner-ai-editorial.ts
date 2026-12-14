@@ -179,7 +179,7 @@ export async function prepareEditorialContent(ownerId:string,input:Input,signal:
     const attachment=files.find(f=>f.kind==='video')||cover;
     const complete=(!intent.video||!!clip)&&(!intent.image||!!cover)&&(!intent.speech||!!voice)&&
       (!(intent.video||intent.speech)||attachment?.kind==='video');
-    return {title,body,sources,files,attachment,warnings,complete,job};
+    return {title,body,sources,files,attachment,warnings,complete,job,visual:compact(result.imagePrompt||result.videoPrompt,1600)};
 }
 export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
   signal:AbortSignal=AbortSignal.timeout(720000),progress:(name:string)=>void=()=>{},services=defaults){
@@ -206,7 +206,7 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
     if(p?.time&&!timing)return fail('Уточните дату и время по Москве.');
     const {project,targets}=draft?destinations(message,exact):{project:null,targets:[]};
     if(timing&&!targets.length)return fail('Укажите канал для календаря по названию или выберите площадку с единственным адресатом.');
-    const {title,body,sources,files,attachment,warnings,complete,job}=await prepareEditorialContent(actor.ownerId,input,signal,step,services,actor.kind==='session');
+    const {title,body,sources,files,attachment,warnings,complete,job,visual}=await prepareEditorialContent(actor.ownerId,input,signal,step,services,actor.kind==='session');
     if(p)portraitTargets(actor,p);
     const media:{id:string,kind:string,model:string}[]=[];
     for(const file of files){
@@ -215,7 +215,7 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
       media.push({id:staged.id,kind:file.kind,model:file.model});
     }
     const asset=media.find(m=>m.kind===attachment?.kind);
-    let postId='',scheduled=false,attached=false;
+    let postId='',scheduled=false,attached=false,version=0;
     const key='editor:'+digest(actor.actorId+':'+input.idempotencyKey);
     if(draft&&project){
       step('Создаю черновик');
@@ -223,7 +223,7 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
         contentFormat:asset?'MEDIA':'TEXT_ONLY',targetAccountIds:targets.map(a=>a.id),idempotencyKey:key+':post'});
       if(created.status!==201||!created.data?.id)return fail('Не удалось подтвердить создание черновика. Проверьте публикации перед повтором.');
       postId=created.data.id;
-      let version=created.data.contentVersion??1;
+      version=created.data.contentVersion??1;
       if(asset){
         step('Прикрепляю файл');
         const r=await execute(actor,'publikator_attach_uploaded_media',{postId,expectedContentVersion:version,uploadId:asset.id,idempotencyKey:key+':attach'});
@@ -236,6 +236,7 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
         const r=await execute(actor,'publikator_set_schedule',{postId,expectedContentVersion:version,scheduleMode:'AT',
           scheduledAt:timing.iso,scheduleTimezone:'Europe/Moscow',idempotencyKey:key+':time'});
         scheduled=r.status===200&&!!db.prepare("SELECT 1 FROM posts WHERE id=? AND status='DRAFT' AND schedule_mode='AT' AND scheduled_at_utc=?").get(postId,timing.iso);
+        if(scheduled)version=r.data.contentVersion??version;
         if(!scheduled)warnings.push('Время не подтверждено. Проверьте черновик в календаре.');
       }else if(timing)warnings.push('Время не поставлено, потому что не все материалы готовы.');
     }
@@ -247,6 +248,6 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
       ...media.map(m=>(m.kind==='speech'?'Озвучка для скачивания':m.kind==='video'?'Видео':'Иллюстрация')+' · '+m.model),
       ...sources.map((s,i)=>'['+(i+1)+'] '+s.title+' — '+s.url)
     ];
-    return safeOutput({postId,scheduled,attached,media,sources,warnings,job,text:lines.filter(Boolean).join('\n\n')});
+    return safeOutput({postId,version,visual,scheduled,attached,media,sources,warnings,job,text:lines.filter(Boolean).join('\n\n')});
   });
 }
