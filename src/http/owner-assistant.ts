@@ -1,3 +1,4 @@
+import {z as schema} from 'zod';
 import {portraitState,removePortrait,savePortrait,dictate} from '../owner-ai-portrait.js';
 import {taskSettings,setTaskSettings} from './chatgpt-editorial.js';
 import {assembleFilm,awaitFilm} from '../owner-ai-film.js';
@@ -143,6 +144,38 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
   app.get('/api/assistant/threads',async(req,reply)=>{try{const a=owner(req);return {threads:listAiThreads(a.ownerId)};}catch(e){return fail(reply,e);}});
   app.post('/api/assistant/threads',async(req,reply)=>{try{const a=owner(req,true);const b=req.body?objectValue(req.body):{};return reply.code(201).send(createAiThread(a.ownerId,typeof b.title==='string'?b.title:'Новый диалог'));}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/threads/:id',async(req,reply)=>{try{const a=owner(req);return getAiThread(a.ownerId,(req.params as any).id);}catch(e){return fail(reply,e);}});
+  // Only the interactive owner session can submit the reviewed delivery plan.
+  app.post('/api/assistant/delivery',async(req,reply)=>{
+    try{
+      const actor=owner(req,true);
+      const b=schema.object({postId:schema.string().min(1),version:schema.number().int().positive(),
+        accounts:schema.array(schema.string().min(1)).min(1).max(100),when:schema.union([schema.literal('now'),schema.string().datetime()]),
+        requestId:schema.string().uuid(),confirmed:schema.literal(true)}).strict().parse(req.body);
+      const current=()=>db.prepare('SELECT status,content_version,schedule_mode,scheduled_at_utc FROM posts WHERE id=?').get(b.postId) as any;
+      const row=current();
+      const stale=()=>new OwnerAutomationError('STALE','Версия изменилась. Проверьте состояние публикации перед продолжением.',409);
+      if(row?.status!=='DRAFT'||row.content_version!==b.version)throw stale();
+      if(b.when!=='now'&&Date.parse(b.when)<=Date.now())throw new OwnerAutomationError('TIME','Укажите будущее время.');
+      if(new Set(b.accounts).size!==b.accounts.length)throw stale();
+      let version=b.version;
+      async function apply(name:string,params:any){
+        const result=await registry.execute(actor,'publikator_'+name,{postId:b.postId,expectedContentVersion:version,
+          ...params,idempotencyKey:'review:'+b.requestId+':'+name});
+        if(result.status<200||result.status>=300)throw new OwnerAutomationError('DELIVERY',result.data?.error?.message||'Операция не подтверждена. Проверьте публикацию.',409);
+        version=result.data?.contentVersion??version;
+      }
+      const selected=(db.prepare('SELECT account_id FROM post_targets WHERE post_id=? AND enabled=1 ORDER BY account_id').all(b.postId) as any[]).map(x=>x.account_id);
+      if(JSON.stringify(selected)!==JSON.stringify([...b.accounts].sort()))await apply('set_targets',{accountIds:b.accounts});
+      if(b.when!=='now')await apply('set_schedule',{scheduleMode:'AT',scheduledAt:b.when,scheduleTimezone:'Europe/Moscow'});
+      else if(row.schedule_mode!=='MANUAL')await apply('set_schedule',{scheduleMode:'MANUAL'});
+      const check=current();
+      if(check?.status!=='DRAFT'||check.content_version!==version||
+        (b.when==='now'?check.schedule_mode!=='MANUAL':check.schedule_mode!=='AT'||Date.parse(check.scheduled_at_utc)!==Date.parse(b.when)))throw stale();
+      await apply('mark_ready',{targetAccountIds:b.accounts});
+      if(b.when==='now')await apply('publish_now',{targetAccountIds:b.accounts});
+      return {status:current()?.status};
+    }catch(e){return fail(reply,e instanceof schema.ZodError?new OwnerAutomationError('INPUT','Проверьте время и получателей.'):e);}
+  });
   app.post('/api/assistant/runs',{bodyLimit:32768},async(req,reply)=>{try{const a=owner(req,true);return reply.code(202).send(startAiRun(app,registry,a,req.body));}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/runs/:id',async(req,reply)=>{try{const a=owner(req);return getAiRun(a.ownerId,(req.params as any).id);}catch(e){return fail(reply,e);}});
   app.post('/api/assistant/runs/:id/stop',async(req,reply)=>{try{const a=owner(req,true);return stopAiRun(a.ownerId,(req.params as any).id);}catch(e){return fail(reply,e);}});

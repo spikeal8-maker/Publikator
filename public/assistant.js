@@ -1,3 +1,4 @@
+import {postFlow} from './assistant-post.js';
 import {currentChat,addTextOptions,createFavorites} from './assistant-favorites.js';
 import {createPortrait,wantsPortrait} from './assistant-portrait.js';
 import {loadTasks} from './chatgpt-editorial.js';
@@ -53,11 +54,11 @@ function renderGenerated(item,files){
     }
   }
 }
-function renderMessages(messages){const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);if(message.role==='assistant'){renderGenerated(item,message.generated);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
+function renderMessages(messages){flow.reset(messages);const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);if(message.role==='assistant'){renderGenerated(item,message.generated);flow.actions(item,message);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
 function renderThreads(){const root=$('threads');root.replaceChildren();for(const thread of threads){const b=element('button',thread.id===threadId?'active':'',thread.title);b.type='button';b.title=thread.title;b.addEventListener('click',guarded(()=>loadThread(thread.id)));root.append(b);}}
 async function refreshThreads(){threads=(await api('/api/assistant/threads')).threads;renderThreads();}
 function setBusy(value){busy=value;$('send-message').disabled=value;$('stop-run').hidden=!value;$('run-state').classList.toggle('busy',value);}
-async function loadThread(id){pollEpoch++;threadId=id;runId=null;setBusy(false);const data=await api('/api/assistant/threads/'+encodeURIComponent(id));$('thread-title').textContent=data.thread.title;renderMessages(data.messages);renderThreads();$('run-state').textContent='';if(data.activeRunId){runId=data.activeRunId;setBusy(true);void pollRun(runId,++pollEpoch);}}
+async function loadThread(id){pollEpoch++;threadId=id;runId=null;flow.reset([]);setBusy(false);const data=await api('/api/assistant/threads/'+encodeURIComponent(id));if(threadId!==id)return;$('thread-title').textContent=data.thread.title;renderMessages(data.messages);renderThreads();$('run-state').textContent='';if(data.activeRunId){runId=data.activeRunId;setBusy(true);void pollRun(runId,++pollEpoch);}}
 async function newThread(){const result=await api('/api/assistant/threads',{method:'POST',body:'{}'});await refreshThreads();await loadThread(result.id);$('message-input').focus();}
 function renderConnections(){
   const picker = $('connection-select');
@@ -571,7 +572,8 @@ async function refreshKeys(){const keys=(await api('/api/assistant/keys')).keys;
 function renderAttachments(){const root=$('attachments');root.replaceChildren();for(const file of attachments){const chip=element('span','file-chip',file.name);const remove=element('button','','×');remove.type='button';remove.setAttribute('aria-label','Не использовать '+file.name);remove.addEventListener('click',()=>{attachments=attachments.filter(x=>x.id!==file.id);renderAttachments();});chip.append(remove);root.append(chip);}}
 async function uploadFiles(event){const files=[...event.target.files];event.target.value='';if(files.length>12)throw new Error('За один раз выберите не больше 12 файлов.');for(const file of files){$('run-state').textContent='Загрузка: '+file.name;const form=new FormData();form.append('file',file,file.name);const result=await api('/api/assistant/uploads',{method:'POST',body:form});attachments.push(result);renderAttachments();}$('run-state').textContent='Вложения загружены. Укажите, что с ними сделать.';}
 function editorialRequest(message){
-  if(attachments.length)return false;
+  if(attachments.length)return /^(?:напиши|создай|сделай|подготовь|составь|сгенерируй).*?(?:пост|публикаци|черновик)/iu.test(message);
+  if(/^(?:напиши|создай|сделай|подготовь|сгенерируй|составь)\s+(?:(?:короткий|новый|небольшой|мне|для меня|интересный)\s+)*пост(?:[\s.,!]|$)/iu.test(message))return true;
   if(/^\/(?:авто|auto)\s+/iu.test(message))return true;
   if(/^(?:создай|сделай|сгенерируй|подготовь|озвучь)/iu.test(message)&&/видео|ролик/iu.test(message)&&/озвуч|голос|аудио/iu.test(message))return true;
   if(/^(?:как |что |можно ли |где |покажи|удали|отмени|измени|перенеси|отправь сейчас|опубликуй сейчас)/iu.test(message))return false;
@@ -581,13 +583,14 @@ function editorialRequest(message){
 }
 $('message-input').addEventListener('input',()=>{
   const info=$('editorial-info');
-  info.hidden=!editorialRequest($('message-input').value.trim());
-  info.textContent='Автозадача · текст и запрошенные медиа оплачиваются по тарифам моделей. В календаре сохранится черновик без отправки.';
+  info.hidden=!flow.revision($('message-input').value.trim())&&!editorialRequest($('message-input').value.trim());
+  info.textContent=attachments.length?'Использую ваши файлы. Оплачивается текст, новые медиа не генерируются.':flow.revision($('message-input').value.trim())?.redraw?'Создам отдельный черновик с новой обложкой по описанию. Оплачиваются текст и изображение.':flow.revision($('message-input').value.trim())?'Правка текста текущего черновика по тарифу модели. Вложения сохранятся.':'Автозадача · текст и запрошенные медиа оплачиваются по тарифам моделей. В календаре сохранится черновик без отправки.';
 });
 async function sendMessage(event){
   event.preventDefault();
   const message=$('message-input').value.trim();
   if(!message||busy)return;
+  if(!attachments.length&&await flow.publish(message))return;
   if(wantsPortrait(message))return portraitPanel.open();
   await sendTask(message);
 }
@@ -595,12 +598,13 @@ async function sendTask(message,portrait){
   if(busy)throw new Error('Дождитесь окончания предыдущей задачи.');
   if(portrait&&attachments.length)throw new Error('Уберите обычные вложения перед запуском.');
   // Direct requests open an editable proposal. Existing attachment and MCP flows keep their meaning.
-  const auto=!!portrait||editorialRequest(message);
+  const edit=!portrait&&!attachments.length&&flow.revision(message);
+  const auto=!!edit||!!portrait||editorialRequest(message);
   if(!auto&&!attachments.length && studio.route(message))return;
   if(auto&&($('allow-writes').disabled||!$('allow-writes').checked))throw new Error('Для автозадачи нужна модель с правом действий. Проверьте раздел «Доступы» и «Разрешить действия».');
-  const {connectionId,model:chatModel}=currentChat();if(!connectionId){if(!portrait)await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread();if(attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(chatModel?{chatModel}:{}),...(auto?{editorial:{confirmCosts:true,...(portrait?{portrait}:{}),image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;attachments=[];renderAttachments();await refreshThreads();void pollRun(runId,++pollEpoch);}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
+  const {connectionId,model:chatModel}=currentChat();if(!connectionId){if(!portrait)await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread();if(!auto&&attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(chatModel?{chatModel}:{}),...(auto?{editorial:{confirmCosts:true,...(edit||{}),...(attachments.length?{uploads:attachments.map(f=>f.id)}:{}),...(portrait?{portrait}:{}),image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;attachments=[];renderAttachments();await refreshThreads();void pollRun(runId,++pollEpoch);}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
 async function pollRun(id,epoch){try{while(epoch===pollEpoch){const [run,thread]=await Promise.all([api('/api/assistant/runs/'+encodeURIComponent(id)),api('/api/assistant/threads/'+encodeURIComponent(threadId))]);if(epoch!==pollEpoch)return;renderMessages(thread.messages);$('thread-title').textContent=thread.thread.title;$('run-state').textContent=run.status==='RUNNING'?(toolLabels[run.currentOperation]||run.currentOperation||'Подготовка запроса…'):run.status==='COMPLETED'?'Готово':run.result?.text||({'FAILED':'Запрос завершился ошибкой','CANCELLED':'Запрос остановлен','INTERRUPTED':'Запрос прерван перезапуском сервера'}[run.status]||run.status);if(run.status!=='RUNNING'){if(run.result?.code==='LOCAL_OFFLINE')favorites.checkLocal();setBusy(false);runId=null;await refreshThreads();return;}await new Promise(r=>setTimeout(r,1500));}}catch(error){if(epoch===pollEpoch){setBusy(false);toast(error.message,true);$('run-state').textContent='Связь с сервером прервалась. Обновите диалог для проверки результата.';}}}
-$('new-thread').addEventListener('click',guarded(newThread));$('settings-open').addEventListener('click',guarded(()=>openSettings()));$('settings-close').addEventListener('click',()=>$('settings').close());$('settings').addEventListener('close',()=>{clearNewMcpKey();closeConnectionEditor();modelPanel=null;});$('composer').addEventListener('submit',guarded(sendMessage));$('message-input').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('composer').requestSubmit();}});$('file-input').addEventListener('change',guarded(uploadFiles));$('stop-run').addEventListener('click',guarded(async()=>{if(runId){await api('/api/assistant/runs/'+encodeURIComponent(runId)+'/stop',{method:'POST',body:'{}'});$('run-state').textContent='Остановка новых действий…';}}));
+$('new-thread').addEventListener('click',guarded(newThread));$('settings-open').addEventListener('click',guarded(()=>openSettings()));$('settings-close').addEventListener('click',()=>$('settings').close());$('settings').addEventListener('close',()=>{clearNewMcpKey();closeConnectionEditor();modelPanel=null;});$('composer').addEventListener('submit',guarded(sendMessage));$('message-input').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('composer').requestSubmit();}});$('pick-video').onclick=()=>$('video-input').click();$('video-input').onchange=guarded(uploadFiles);$('file-input').addEventListener('change',guarded(uploadFiles));$('stop-run').addEventListener('click',guarded(async()=>{if(runId){await api('/api/assistant/runs/'+encodeURIComponent(runId)+'/stop',{method:'POST',body:'{}'});$('run-state').textContent='Остановка новых действий…';}}));
 $('connection-form').addEventListener('submit',guarded(saveConnection));
 $('provider-url').addEventListener('input',()=>modelPicker.onEndpointChange({addressChanged:true}));
 $('provider-key').addEventListener('input',()=>modelPicker.onEndpointChange());
@@ -632,6 +636,7 @@ const studio=createStudio({
     input.value=value;return true;
   }
 });
+const flow=postFlow({api,guarded,input:$('message-input'),enabled:()=>!busy&&!$('allow-writes').disabled&&$('allow-writes').checked});
 const favorites=createFavorites({api,connections:()=>connections,redraw:renderConnections,selectText});
 const portraitPanel=createPortrait({api,toast,submit:sendTask,hasAttachments:()=>!!attachments.length});
 setupAssistantConsole({ api });
