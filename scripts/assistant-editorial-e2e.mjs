@@ -106,7 +106,8 @@ try{
   const chooser=page.waitForEvent('filechooser');
   await page.locator('#pick-photo').click();
   await (await chooser).setFiles({name:'test.jpg',mimeType:'image/jpeg',buffer:jpg});
-  await page.locator('#attachments[aria-busy="true"]').waitFor({timeout:4000});
+  await page.locator('#run-state').filter({hasText:'Загружаю 1 из 1'}).waitFor({timeout:5000});
+  assert.equal(await page.locator('#attachments').getAttribute('aria-busy'),'true');
   assert.ok(await page.locator('#send-message').isDisabled());
   assert.ok(await page.locator('#new-thread').isDisabled());
   releaseUpload();
