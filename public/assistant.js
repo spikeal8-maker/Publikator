@@ -1,3 +1,4 @@
+import { requestedSeries, showSeries } from './assistant-series.js';
 import {postFlow} from './assistant-post.js';
 import {currentChat,addTextOptions,createFavorites} from './assistant-favorites.js';
 import {createPortrait,wantsPortrait} from './assistant-portrait.js';
@@ -54,7 +55,7 @@ function renderGenerated(item,files){
     }
   }
 }
-function renderMessages(messages){flow.reset(messages);const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));ownerPanel.shortcuts(empty);root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);if(message.role==='assistant'){renderGenerated(item,message.generated);flow.actions(item,message);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
+function renderMessages(messages){flow.reset(messages);const root=$('messages');root.replaceChildren();if(!messages.length){const empty=element('div','empty');empty.append(element('h2','', 'Что нужно сделать?'),element('p','','Попросите проверить расписание, подготовить публикацию или настроить подключение.'));ownerPanel.shortcuts(empty);root.append(empty);return;}for(const message of messages){if(message.role==='tool'){const item=element('details','message tool');item.append(element('summary','',toolLabels[message.name]||message.name||'Результат операции'));let result=message.content||'';try{result=JSON.stringify(JSON.parse(result),null,2);}catch{}item.append(element('pre','',result));root.append(item);continue;}if(!message.content)continue;const item=element('article','message '+(message.role==='user'?'user':'assistant'));item.append(element('div','label',message.role==='user'?'Вы':'Помощник'));const text=element('div','text');if(message.role==='assistant')renderAssistantMarkdown(text,message.content);else textWithLinks(text,message.content);item.append(text);showSeries(item,message,messages,guardedSeries);if(message.role==='assistant'){renderGenerated(item,message.generated);flow.actions(item,message);item.append(studio.forAnswer(message.content));}root.append(item);}root.scrollTop=root.scrollHeight;}
 function renderThreads(){const root=$('threads');root.replaceChildren();for(const thread of threads){const b=element('button',thread.id===threadId?'active':'',thread.title);b.type='button';b.title=thread.title;b.addEventListener('click',guarded(()=>loadThread(thread.id)));root.append(b);}}
 async function refreshThreads(){threads=(await api('/api/assistant/threads')).threads;renderThreads();}
 function setBusy(value){busy=value;syncFileControls();$('stop-run').hidden=!value;$('run-state').classList.toggle('busy',value);}
@@ -649,7 +650,11 @@ for(const name of ['dragenter','dragover','drop'])composer.addEventListener(name
   if(name==='drop')await chooseFiles(Array.from(e.dataTransfer.files));
 }));
 composer.addEventListener('dragleave',e=>{if(!composer.contains(e.relatedTarget))composer.classList.remove('file-hover');});
+function guardedSeries(series){
+  return guarded(()=>sendTask('Продолжить серию карточек',undefined,series))();
+}
 function editorialRequest(message){
+  if(!attachments.length&&requestedSeries(message))return true;
   if(attachments.length)return /^(?:\/(?:авто|auto)\s+)?(?:пожалуйста[, ]+)?(?:напиши|создай|сделай|подготовь|составь|сгенерируй)[\s\S]*?(?:пост|публикаци|черновик)/iu.test(message);
   if(/^(?:напиши|создай|сделай|подготовь|сгенерируй|составь)\s+(?:(?:короткий|новый|небольшой|мне|для меня|интересный)\s+)*пост(?:[\s.,!]|$)/iu.test(message))return true;
   if(/^\/(?:авто|auto)\s+/iu.test(message))return true;
@@ -662,7 +667,8 @@ function editorialRequest(message){
 $('message-input').addEventListener('input',()=>{
   const info=$('editorial-info');
   info.hidden=!flow.revision($('message-input').value.trim())&&!editorialRequest($('message-input').value.trim());
-  info.textContent=attachments.length?'Использую ваши файлы. Оплачивается текст, новые медиа не генерируются.':flow.revision($('message-input').value.trim())?.redraw?'Создам отдельный черновик с новой обложкой по описанию. Оплачиваются текст и изображение.':flow.revision($('message-input').value.trim())?'Правка текста текущего черновика по тарифу модели. Вложения сохранятся.':'Автозадача · текст и запрошенные медиа оплачиваются по тарифам моделей. В календаре сохранится черновик без отправки.';
+  const series=!attachments.length&&requestedSeries($('message-input').value.trim());
+  info.textContent=series?'Серия из '+series.count+' карточек. Оплачиваются текст и иллюстрации. Сохраню отдельный черновик для каждой площадки.':attachments.length?'Использую ваши файлы. Оплачивается текст, новые медиа не генерируются.':flow.revision($('message-input').value.trim())?.redraw?'Создам отдельный черновик с новой обложкой по описанию. Оплачиваются текст и изображение.':flow.revision($('message-input').value.trim())?'Правка текста текущего черновика по тарифу модели. Вложения сохранятся.':'Автозадача · текст и запрошенные медиа оплачиваются по тарифам моделей. В календаре сохранится черновик без отправки.';
 });
 async function sendMessage(event){
   event.preventDefault();
@@ -673,21 +679,25 @@ async function sendMessage(event){
   if(wantsPortrait(message))return portraitPanel.open();
   await sendTask(message);
 }
-async function sendTask(message,portrait){
+async function sendTask(message,portrait,resuming){
   if(uploading||submitting)throw Error('Дождитесь загрузки и отправки файлов.');
   submitting=true;syncFileControls();
-  try{await submitTask(message,portrait);}finally{submitting=false;syncFileControls();}
+  try{await submitTask(message,portrait,resuming);}finally{submitting=false;syncFileControls();}
 }
-async function submitTask(message,portrait){
+async function submitTask(message,portrait,resuming){
   if(busy)throw new Error('Дождитесь окончания предыдущей задачи.');
   if(portrait&&attachments.length)throw new Error('Уберите обычные вложения перед запуском.');
   // Direct requests open an editable proposal. Existing attachment and MCP flows keep their meaning.
-  const edit=!portrait&&!attachments.length&&flow.revision(message);
-  const auto=!!edit||!!portrait||editorialRequest(message);
+  const series=resuming||(!portrait&&!attachments.length&&requestedSeries(message));
+  if(series&&attachments.length)throw Error('Для продолжения уберите новые вложения.');
+  if(series&&(series.count<2||series.count>10))throw Error('Выберите от 2 до 10 карточек.');
+  const edit=!series&&!portrait&&!attachments.length&&flow.revision(message);
+  const auto=!!series||!!edit||!!portrait||editorialRequest(message);
   if(auto&&attachments.length>1&&attachments.some(f=>f.mimeType==='video/mp4'))throw Error('Для поста в чате выберите один MP4 или фотографии. Уберите лишние файлы крестиком.');
   if(!auto&&!attachments.length && studio.route(message))return;
   if(auto&&($('allow-writes').disabled||!$('allow-writes').checked))throw new Error('Для автозадачи нужна модель с правом действий. Проверьте раздел «Доступы» и «Разрешить действия».');
-  const {connectionId,model:chatModel}=currentChat();if(!connectionId){if(!portrait)await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread(true);if(!auto&&attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(chatModel?{chatModel}:{}),...(auto?{editorial:{confirmCosts:true,...(edit||{}),...(attachments.length?{uploads:attachments.map(f=>f.id)}:{}),...(portrait?{portrait}:{}),image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;for(const file of attachments)URL.revokeObjectURL(file.preview);attachments=[];renderAttachments();void pollRun(runId,++pollEpoch);void refreshThreads().catch(e=>toast(e.message,true));}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
+  if(series&&!confirm((resuming?'Продолжить сохранённую серию? Уже готовые карточки пропущу.':'Создать серию из '+series.count+' карточек для указанных каналов?')+' По тарифу моделей оплачиваются текст и до '+series.count+' иллюстраций. Сохраню только черновики без даты и отправки.'))return;
+  const {connectionId,model:chatModel}=currentChat();if(!connectionId){if(!portrait)await openSettings('local');throw new Error('Подключите модель для чата.');}if(!threadId)await newThread(true);if(!auto&&attachments.length)message+='\n\nВложения к моему сообщению (используй uploadId через publikator_attach_uploaded_media):\n'+attachments.map(a=>`${a.name}; uploadId=${a.id}; тип=${a.mimeType}; размер=${a.sizeBytes}`).join('\n');const body={threadId,connectionId,message,...(chatModel?{chatModel}:{}),...(auto?{editorial:{confirmCosts:true,...(series?{series}:{}),...(edit||{}),...(attachments.length?{uploads:attachments.map(f=>f.id)}:{}),...(portrait?{portrait}:{}),image:preferredMedia('image'),speech:preferredMedia('speech'),video:preferredMedia('video')}}:{}),allowWrites:!$('allow-writes').disabled&&$('allow-writes').checked,idempotencyKey:crypto.randomUUID()};setBusy(true);$('run-state').textContent='Запрос принят к выполнению…';try{const run=await api('/api/assistant/runs',{method:'POST',body:JSON.stringify(body)});runId=run.id;$('message-input').value='';$('editorial-info').hidden=true;for(const file of attachments)URL.revokeObjectURL(file.preview);attachments=[];renderAttachments();void pollRun(runId,++pollEpoch);void refreshThreads().catch(e=>toast(e.message,true));}catch(error){setBusy(false);$('run-state').textContent='';throw error;}}
 async function pollRun(id,epoch){try{while(epoch===pollEpoch){const [run,thread]=await Promise.all([api('/api/assistant/runs/'+encodeURIComponent(id)),api('/api/assistant/threads/'+encodeURIComponent(threadId))]);if(epoch!==pollEpoch)return;renderMessages(thread.messages);$('thread-title').textContent=thread.thread.title;$('run-state').textContent=run.status==='RUNNING'?(toolLabels[run.currentOperation]||run.currentOperation||'Подготовка запроса…'):run.status==='COMPLETED'?'Готово':run.result?.text||({'FAILED':'Запрос завершился ошибкой','CANCELLED':'Запрос остановлен','INTERRUPTED':'Запрос прерван перезапуском сервера'}[run.status]||run.status);if(run.status!=='RUNNING'){if(run.result?.code==='LOCAL_OFFLINE')favorites.checkLocal();setBusy(false);runId=null;await refreshThreads();return;}await new Promise(r=>setTimeout(r,1500));}}catch(error){if(epoch===pollEpoch){setBusy(false);toast(error.message,true);$('run-state').textContent='Связь с сервером прервалась. Обновите диалог для проверки результата.';}}}
 $('new-thread').addEventListener('click',guarded(newThread));$('settings-open').addEventListener('click',guarded(()=>openSettings()));$('settings-close').addEventListener('click',()=>$('settings').close());$('settings').addEventListener('close',()=>{clearNewMcpKey();closeConnectionEditor();modelPanel=null;});$('composer').addEventListener('submit',guarded(sendMessage));$('message-input').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('composer').requestSubmit();}});$('pick-photo').onclick=()=>$('file-input').click();$('pick-video').onclick=()=>$('video-input').click();$('video-input').onchange=guarded(uploadFiles);$('file-input').addEventListener('change',guarded(uploadFiles));$('stop-run').addEventListener('click',guarded(async()=>{if(runId){await api('/api/assistant/runs/'+encodeURIComponent(runId)+'/stop',{method:'POST',body:'{}'});$('run-state').textContent='Остановка новых действий…';}}));
 $('connection-form').addEventListener('submit',guarded(saveConnection));

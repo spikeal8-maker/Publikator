@@ -92,3 +92,7 @@
 .connection-help[open]{padding-bottom:8px}
 .mcp-address{overflow-wrap:anywhere}
 @media(max-width:400px){.settings-summary{grid-template-columns:minmax(0,1fr)}}
+
+.series-strip{display:flex;gap:8px;max-width:100%;overflow-x:auto;padding:8px 0 14px}
+.series-strip a{flex:0 0 min(44%,190px)}
+.series-strip img{display:block;width:100%;height:auto;border-radius:10px}
