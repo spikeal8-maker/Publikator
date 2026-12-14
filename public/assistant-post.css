@@ -30,3 +30,21 @@ dialog.post-review{width:min(530px,94vw);max-height:90dvh;overflow:auto;padding:
 #console-overview li{margin-bottom:6px}
 #console-feedback{color:var(--accent)}
 #owner-console .dialog-head{position:sticky;top:0;background:var(--panel,#fff);z-index:1}
+
+#composer.file-hover{outline:2px dashed var(--accent);outline-offset:-4px;background:#eff5ff}
+#attachments:not(:empty){display:flex;gap:6px;max-height:138px;overflow:auto;padding:2px}
+#attachments .file-chip{display:flex;align-items:center;min-width:0;gap:8px;padding:5px;border-radius:10px;background:var(--workspace-paper,#f5f7fb)}
+#attachments .attachment-preview{width:45px;height:45px;border-radius:6px;object-fit:cover}
+#attachments video.attachment-preview{width:115px;height:62px;background:#152034;object-fit:contain}
+#attachments .attachment-name{max-width:145px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#attachments small{display:block;color:var(--workspace-muted,#526179)}
+#attachments .file-chip button{flex:none;min-height:32px;width:32px;font-size:19px;margin:0}
+#composer :is(#pick-photo,#pick-video){font-size:13px;font-weight:600;min-height:34px;padding:5px 8px}
+#composer .hint{font-size:12px;line-height:1.35}
+@media(max-width:600px){
+ #studio-actions{flex-wrap:nowrap;overflow-x:auto;padding:1px 0 3px}
+ #studio-actions button{white-space:nowrap;flex:none}
+ #composer .composer-options{width:100%;justify-content:space-between}
+ #composer .send-actions{margin-left:auto}
+ #composer .hint{display:none}
+}

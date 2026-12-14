@@ -98,7 +98,7 @@ jobs:
         run: node scripts/assistant-portrait-e2e.mjs
       - name: AI-VIDEO narrated MP4 and asynchronous provider job
         run: node scripts/assistant-video-e2e.mjs
-      - name: AI-AGENT CHAT-POST revise and review, one message to calendar via chat and owner MCP
+      - name: AI-AGENT CHAT-UPLOAD CHAT-POST revise and review, one message to calendar via chat and owner MCP
         run: node scripts/assistant-editorial-e2e.mjs
       - name: AI-MEDIA provider catalog and browser preferences
         run: node scripts/assistant-media-catalog.mjs

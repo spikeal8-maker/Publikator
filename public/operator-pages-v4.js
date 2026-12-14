@@ -658,7 +658,7 @@ async function applySourceFile() {
     result.innerHTML = '<div class="operator-result error">После изменения файла или ID источника выполните preview заново.</div>';
     return;
   }
-  if (!window.confirm('Применить проверенную таблицу? Новые записи сохранятся как черновики без отправки.')) return;
+  if (!window.confirm('Применить проверенную таблицу? Новые записи сохранятся как черновики, автоматической публикации наружу не будет.')) return;
   apply.disabled = true;
   result.innerHTML = '<div class="operator-result">Применяю проверенный источник…</div>';
   try {
