@@ -153,7 +153,14 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
         return;
       }
       if(taskOptions){
-        const result=await editorial(actor,{...taskOptions,message,connectionId,...(chatModel?{chatModel}:{}),idempotencyKey:runId},registry.execute,controller.signal,
+        let instruction=message;
+        if(taskOptions.redraw){
+          const previous=messagesFor(threadId).reverse().find(m=>m.role==='assistant'&&m.draft)?.draft;
+          if(!previous||previous.id!==taskOptions.redraw||previous.version!==taskOptions.version)
+            throw new OwnerAutomationError('STALE','Проверьте последнюю версию черновика.',409);
+          if(previous.visual)instruction+='\nОписание прежней обложки для справки: '+previous.visual;
+        }
+        const result=await editorial(actor,{...taskOptions,message:instruction,connectionId,...(chatModel?{chatModel}:{}),idempotencyKey:runId},registry.execute,controller.signal,
           stage=>{db.prepare("UPDATE owner_ai_runs SET current_operation=?,updated_at=? WHERE id=? AND status='RUNNING'").run(stage,nowIso(),runId);});
         const data={text:result.text,actions:[{tool:'publikator_prepare_publication',result}]};
         appendMessage(threadId,{role:'assistant',content:result.text,generated:result.media,

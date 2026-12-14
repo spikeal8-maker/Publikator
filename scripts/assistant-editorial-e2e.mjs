@@ -99,6 +99,8 @@ try{
   await page.context().addCookies([{name:'publikator_session',value:session,url:origin}]);
   await page.goto(origin+'/assistant.html');
   await page.waitForFunction(()=>document.querySelector('#connection-select')?.value);
+  await page.locator('#file-input').setInputFiles({name:'test.jpg',mimeType:'image/jpeg',buffer:jpg});
+  await page.locator('.file-chip').waitFor({timeout:5000});
   await page.locator('#message-input').fill(input.message);
   await page.locator('#editorial-info').waitFor();
   await page.locator('#message-input').press('Enter');
@@ -112,6 +114,7 @@ try{
   await page.locator('#messages').getByText(/Новая версия из контекста/).waitFor({timeout:9500});
   assert.equal(db.prepare('SELECT count(*) n FROM posts').get().n,startCount);
   const edited=db.prepare("SELECT * FROM posts WHERE body='Новая версия из контекста'").get();
+  assert.equal(db.prepare("SELECT count(*) n FROM media WHERE post_id=? AND mime_type='image/jpeg'").get(edited.id).n,1);
   assert.equal(edited.status,'DRAFT');assert.equal(edited.schedule_mode,'AT');
   await page.locator('#send-message:enabled').waitFor();
   await ask('Да, публикуй');
@@ -121,6 +124,11 @@ try{
   await review.getByText('Подтвердить и отправить сейчас').waitFor();
   await review.getByText('Отмена').click();
   assert.equal(db.prepare("SELECT count(*) n FROM posts WHERE status!='DRAFT'").get().n,0);
+  const copy=await editorial(actor,{...input,message:'Переделай картинку',redraw:edited.id,version:edited.content_version,idempotencyKey:'new-cover'},run,undefined,undefined,services);
+  assert.notEqual(copy.postId,edited.id);
+  assert.ok(copy.attached);
+  assert.equal(db.prepare('SELECT body FROM posts WHERE id=?').get(copy.postId).body,edited.body);
+  assert.equal(db.prepare('SELECT count(*) n FROM post_targets WHERE post_id=? AND enabled=1').get(copy.postId).n,0);
   const confirm={postId:edited.id,version:edited.content_version,accounts:[accountIds[0]],when:'2098-04-01T10:00:00.000Z',confirmed:true,requestId:crypto.randomUUID()};
   const deliver=data=>browser('POST','/api/assistant/delivery',data);
   assert.equal((await deliver({...confirm,version:confirm.version+1})).statusCode,409);

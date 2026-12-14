@@ -66,7 +66,8 @@ export function postFlow({api,guarded,input,enabled}){
     actions(item,m){
       if(!last||m.draft!==last)return;
       const bar=node('div');bar.className='draft-actions';
-      bar.append(button('Переделать текст',()=>{input.value='Переделай текст, ';input.focus();}),
+      bar.append(button('Переделать текст',()=>{input.value='Переделай текст, ';input.focus();input.dispatchEvent(new Event('input'));}),
+        button('Новая обложка',()=>{input.value='Переделай картинку, ';input.focus();input.dispatchEvent(new Event('input'));}),
         button('Опубликовать…',guarded(()=>review(m.draft))));
       item.append(bar);
     },
@@ -76,6 +77,7 @@ export function postFlow({api,guarded,input,enabled}){
       await review(last);input.value='';return true;
     },
     revision(q){
+      if(last&&/^(?:переделай|перерисуй|замени|сгенерируй заново|измени|нарисуй).*?(?:картинк|иллюстраци|обложк|изображени)/iu.test(q)&&!/не меняй|не трогай|без изменения/iu.test(q))return {redraw:last.id,version:last.version};
       if(!last||!/^(?:переделай|перепиши|сократи|исправь|доработай|перефразируй|измени текст|сделай (?:короче|длиннее|проще|ярче|теплее|веселее|более|менее))/iu.test(q))return null;
       return {revise:last.id,version:last.version};
     }
