@@ -9,6 +9,7 @@ import {chatConnection,getAiConnection,modelCompletion} from './owner-ai-provide
 import {searchInternet} from './owner-ai-web.js';
 import {searchEvidence} from './owner-ai-local-tools.js';
 import {runStudio} from './owner-ai-studio.js';
+import {ownerCosts} from './owner-costs.js';
 import {stageOwnerUpload} from './owner-ai-uploads.js';
 
 const preference=z.object({connectionId:z.string().min(1).max(128),model:z.string().min(1).max(150)}).strict().nullable().optional();
@@ -191,11 +192,13 @@ export async function editorial(actor:OwnerActor,raw:unknown,execute:Execute,
   const input=parsed.data;
   if(input.chatModel&&actor.kind!=='session')return fail('Выбор модели доступен только в чате.');
   if(input.portrait&&actor.kind!=='session')return fail('Используйте личное фото только из чата владельца.');
-  if(actor.kind==='key'&&!actor.actorId.startsWith('omk_ai_'))throw new OwnerAutomationError('COSTS_DENIED','Для этого ключа не разрешена генерация.',403);
+  if(actor.kind==='key'&&!ownerCosts(actor.ownerId,actor.actorId))throw new OwnerAutomationError('COSTS_DENIED','Для этого ключа не разрешена генерация.',403);
   const c=getAiConnection(actor.ownerId,input.connectionId);
   if(c.access_mode!=='OWNER_TOOLS')throw new OwnerAutomationError('READ_ONLY','Для создания публикации выберите модель с доступом к действиям.',403);
   const step=(title:string)=>{
     assertOwnerActor(actor);
+    if(actor.kind==='key'&&!ownerCosts(actor.ownerId,actor.actorId))
+      throw new OwnerAutomationError('COSTS_DENIED','Владелец отключил платную генерацию.',403);
     if(signal.aborted||getAiConnection(actor.ownerId,c.id).revision!==c.revision)
       throw new OwnerAutomationError('CANCELLED','Запрос отменён либо изменено подключение.',409);
     progress(title);

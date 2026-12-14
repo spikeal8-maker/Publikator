@@ -1,3 +1,4 @@
+import { changeCosts, ownerCosts } from '../owner-costs.js';
 import {z as schema} from 'zod';
 import {portraitState,removePortrait,savePortrait,dictate} from '../owner-ai-portrait.js';
 import {taskSettings,setTaskSettings} from './chatgpt-editorial.js';
@@ -138,8 +139,16 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
   app.post('/api/assistant/connections/:id/test',async(req,reply)=>{try{const a=owner(req,true);return await testAiConnection(a.ownerId,(req.params as any).id);}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/connections/:id/models',async(req,reply)=>{try{const a=owner(req);return {models:await listAiModels(getAiConnection(a.ownerId,(req.params as any).id))};}catch(e){return fail(reply,e);}});
   app.delete('/api/assistant/connections/:id',async(req,reply)=>{try{const a=owner(req,true);const cid=(req.params as any).id;const running=db.prepare("SELECT id FROM owner_ai_runs WHERE connection_id=? AND owner_id=? AND status='RUNNING'").get(cid,a.ownerId);if(running)throw new OwnerAutomationError('CONNECTION_BUSY','Сначала остановите выполняющийся запрос.',409);const r=db.prepare('DELETE FROM owner_ai_connections WHERE id=? AND owner_id=?').run(cid,a.ownerId);if(!r.changes)throw new OwnerAutomationError('NOT_FOUND','Подключение не найдено.',404);return {ok:true};}catch(e){return fail(reply,e);}});
-  app.get('/api/assistant/keys',async(req,reply)=>{try{const a=owner(req);return {keys:listOwnerAutomationKeys(a.ownerId)};}catch(e){return fail(reply,e);}});
+  app.get('/api/assistant/keys',async(req,reply)=>{try{const a=owner(req);return {keys:listOwnerAutomationKeys(a.ownerId).map(k=>({...k,aiCosts:ownerCosts(a.ownerId,k.id)}))};}catch(e){return fail(reply,e);}});
   app.post('/api/assistant/keys',{bodyLimit:4096},async(req,reply)=>{try{const a=owner(req,true);return reply.code(201).send(createOwnerAutomationKey(a.ownerId,req.body));}catch(e){return fail(reply,e);}});
+  app.put<{Params:{id:string}}>('/api/assistant/keys/:id/ai-costs',{bodyLimit:1024},async(req,reply)=>{
+    try{
+      const actor=owner(req,true);
+      const choice=schema.object({enabled:schema.boolean(),confirm:schema.literal(true)}).strict().safeParse(req.body);
+      if(!choice.success)throw new OwnerAutomationError('CONFIRM_REQUIRED','Подтвердите изменение расходов.');
+      return changeCosts(actor,req.params.id,choice.data.enabled);
+    }catch(error){return fail(reply,error);}
+  });
   app.post('/api/assistant/keys/:id/revoke',async(req,reply)=>{try{const a=owner(req,true);revokeOwnerAutomationKey(a.ownerId,(req.params as any).id);return {ok:true};}catch(e){return fail(reply,e);}});
   app.get('/api/assistant/threads',async(req,reply)=>{try{const a=owner(req);return {threads:listAiThreads(a.ownerId)};}catch(e){return fail(reply,e);}});
   app.post('/api/assistant/threads',async(req,reply)=>{try{const a=owner(req,true);const b=req.body?objectValue(req.body):{};return reply.code(201).send(createAiThread(a.ownerId,typeof b.title==='string'?b.title:'Новый диалог'));}catch(e){return fail(reply,e);}});
@@ -217,7 +226,7 @@ export async function registerOwnerAssistant(app:FastifyInstance,registry:Regist
       const handler=createMcpHandler(()=>{
         const server=new McpServer({name:'publikator-owner',version:'0.1.0'});
         for(const tool of registry.tools){
-          if(tool.name==='publikator_prepare_publication'&&!actor.actorId.startsWith('omk_ai_'))continue;
+          if(tool.name==='publikator_prepare_publication'&&!ownerCosts(actor.ownerId,actor.actorId))continue;
           server.registerTool(tool.name,{description:tool.description,inputSchema:tool.schema as any,annotations:{readOnlyHint:tool.readOnly,destructiveHint:!tool.readOnly,idempotentHint:tool.readOnly,openWorldHint:!tool.readOnly}},async(args:any)=>{
             try{const result=await registry.execute(actor,tool.name,args);const output=typeof result==='object'&&result!==null&&!Array.isArray(result)?result:{result};return {content:[{type:'text' as const,text:JSON.stringify(output)}],structuredContent:output,isError:Boolean(output.isError||output.status>=400)};}
             catch(e){const error={code:e instanceof OwnerAutomationError?e.code:'TOOL_FAILED',message:e instanceof OwnerAutomationError?e.message:'Операция не выполнена. Проверьте параметры и журнал.'};return {content:[{type:'text' as const,text:JSON.stringify({error})}],structuredContent:{error},isError:true};}
