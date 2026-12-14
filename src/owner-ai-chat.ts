@@ -76,7 +76,7 @@ function cleanMessages(messages:any[]):any[] {
   for(let i=0;i<out.length;i++){
     const message=out[i];
     if(message.role==='tool')continue;
-    const {generated,draft,...plain}=message;
+    const {generated,draft,series,seriesRequest,...plain}=message;
     complete.push(plain);
     if(message.role==='assistant'&&message.tool_calls?.length){
       const answers=new Map<string,any>();let j=i+1;
@@ -116,7 +116,8 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
   const runId=id('airun');
   db.transaction(()=>{
     db.prepare("INSERT INTO owner_ai_runs(id,thread_id,owner_id,connection_id,request_key_hash,request_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'RUNNING',?,?)").run(runId,threadId,actor.ownerId,connectionId,digest(requestKey),hash,nowIso(),nowIso());
-    appendMessage(threadId,{role:'user',content:message});
+    appendMessage(threadId,{role:'user',content:message,
+      ...(taskOptions?.series?{seriesRequest:{job:taskOptions.series.resume||runId,count:taskOptions.series.count}}:{})});
     db.prepare("UPDATE owner_ai_threads SET title=? WHERE id=? AND title='Новый диалог'").run(message.slice(0,80),threadId);
   }).immediate();
   const controller=new AbortController();running.set(runId,controller);
@@ -167,6 +168,7 @@ export function startAiRun(app:FastifyInstance,registry:Registry,actor:OwnerActo
           stage=>{db.prepare("UPDATE owner_ai_runs SET current_operation=?,updated_at=? WHERE id=? AND status='RUNNING'").run(stage,nowIso(),runId);});
         const data={text:result.text,actions:[{tool:'publikator_prepare_publication',result}]};
         appendMessage(threadId,{role:'assistant',content:result.text,generated:result.media,
+          ...(result.posts?{series:{job:result.job,count:result.count,complete:result.complete,posts:result.posts}}:{}),
           ...(result.postId?{draft:{id:result.postId,version:result.version,visual:result.visual}}:{})});
         db.prepare("UPDATE owner_ai_runs SET status='COMPLETED',current_operation=NULL,result_encrypted=?,updated_at=? WHERE id=? AND status='RUNNING'").run(encryptJson(data),nowIso(),runId);
         return;

@@ -100,6 +100,8 @@ jobs:
         run: node scripts/assistant-video-e2e.mjs
       - name: AI-AGENT CHAT-UPLOAD CHAT-POST revise and review, one message to calendar via chat and owner MCP
         run: node scripts/assistant-editorial-e2e.mjs
+      - name: SERIES-02 cards, resumable generation and real backup restore
+        run: node scripts/series-resume-e2e.mjs
       - name: AI-MEDIA provider catalog and browser preferences
         run: node scripts/assistant-media-catalog.mjs
       - name: AI-STUDIO tools, evidence, file download and composer handoff
