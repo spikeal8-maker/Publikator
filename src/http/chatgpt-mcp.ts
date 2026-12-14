@@ -139,7 +139,7 @@ export async function registerChatGPTMcp(app: FastifyInstance, issuer: Issuer | 
         ...policy('posts:read', true),
       }, async ({ postId }) => invoke('posts:read', (identity) => getOwnDraft(() => identity, postId)));
       server.registerTool('publikator_edit_text_draft', {
-        description: 'Исправить текст или название ранее созданного черновика. Укажите текущую версию и новый ключ операции. Получатели и срок публикации сохраняются.',
+        description: 'Исправить текст или название своего черновика, включая подпись к медиа из завершённой автозадачи. Сначала прочитайте его через publikator_get_publication. Передайте текущую версию и новый ключ операции. Вложения и получатели сохраняются. Для новой версии прежнее предложение времени недействительно.',
         inputSchema: z.object({
           postId: identifier, expectedContentVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
           internalTitle: z.string().min(1).max(160).optional(),

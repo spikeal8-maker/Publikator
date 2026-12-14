@@ -84,7 +84,7 @@ function normalizeBody(raw: unknown): Patch {
   }
   return out;
 }
-function readRevision(postId: string, version: number): ContentRevisionRow {
+function readRevision(postId: string, version: number, format='TEXT_ONLY'): ContentRevisionRow {
   // UNIQUE(post_id,content_version) identifies the original immutable
   // revision without persisting a revisionId in the schema-18 receipt.
   const row = db.prepare([
@@ -94,7 +94,7 @@ function readRevision(postId: string, version: number): ContentRevisionRow {
   if (!row || row.actor_source !== 'agent_api' || row.editorial_stage !== 'DRAFT'
     || row.schedule_mode !== 'MANUAL'
     || row.scheduled_at !== null || row.scheduled_at_utc !== null
-    || row.content_format !== 'TEXT_ONLY' || row.publication_kind !== 'FEED') {
+    || row.content_format !== format || row.publication_kind !== 'FEED') {
     deny('RECOVERY_NEEDED', 409, 'Не удалось подтвердить сохранённую версию черновика.');
   }
   return row;
@@ -120,7 +120,7 @@ function revisionResponse(
     editorialStage: 'DRAFT' as const,
     internalTitle: revision.title,
     bodyPlain: revision.body,
-    contentFormat: 'TEXT_ONLY' as const,
+    contentFormat: revision.content_format,
     publicationKind: 'FEED' as const,
     targetAccountIds: targets.map(t => t.account_id),
     mediaAssetIds: [] as string[],
@@ -129,7 +129,23 @@ function revisionResponse(
   };
 }
 
-/** A2b2: PATCH only a still-active, agent-owned, text-only DRAFT. */
+// Only the ChatGPT client that generated the media may edit its caption.
+function generatedSnapshot(agentId:string, post:StoredPost) {
+  const receipt=db.prepare(`SELECT result_json FROM agent_operation_receipts
+    WHERE operation_name='chatgptEditorial' AND agent_id=? AND post_id=? AND phase='COMPLETED'`)
+    .get(agentId,post.id) as {result_json:string}|undefined;
+  if(!receipt)return null;
+  const source=JSON.parse(receipt.result_json) as ReceiptResult;
+  if(source.postId!==post.id||source.status!=='DRAFT'||!Number.isSafeInteger(source.contentVersion)||
+     source.contentVersion>post.content_version)return null;
+  const original=readRevision(post.id,source.contentVersion,post.content_format);
+  const latest=readRevision(post.id,post.content_version,post.content_format);
+  if(!JSON.parse(original.media_json).length||original.media_json!==latest.media_json||
+     original.content_media_json!==latest.content_media_json)return null;
+  return original;
+}
+
+/** PATCH only a still-active agent-owned draft. No edits to media or destinations. */
 export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity, postId: string,
   raw: unknown, idem: unknown, origin: 'REST' | 'MCP') {
   if (typeof idem !== 'string' || !IDENTIFIER.test(idem)) {
@@ -149,10 +165,13 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
       'WHERE p.id=? AND o.agent_id=?'
     ].join(' ')).get(postId, principal.agentId) as StoredPost | undefined;
     if (!post) deny('RESOURCE_NOT_FOUND', 404, 'Черновик недоступен.');
+    const generated=origin==='MCP'&&['IMAGE','VIDEO'].includes(post.content_format)&&principal.agentId===process.env.PUBLIKATOR_CHATGPT_AGENT_ID
+      ?generatedSnapshot(principal.agentId,post):null;
+    if(generated)assertEffectiveAgentGrant({...principal,postId,projectId:post.project_id,requiredScope:'posts:read'});
     if (post.source_type !== 'agent-api' || post.status !== 'DRAFT'
       || post.editorial_stage !== 'DRAFT' || post.schedule_mode !== 'MANUAL'
       || post.scheduled_at !== null || post.scheduled_at_utc !== null
-      || post.content_format !== 'TEXT_ONLY' || post.publication_kind !== 'FEED'
+      || (!generated && post.content_format !== 'TEXT_ONLY') || post.publication_kind !== 'FEED'
       || post.ready_revision_id !== null) {
       deny('POLICY_DENIED', 409, 'Этот черновик нельзя изменять через Agent API.');
     }
@@ -160,8 +179,8 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
     if (!targets.length || targets.length > 20
       || targets.some(t => t.enabled !== 1 || t.active !== 1
         || t.override_text !== null || t.rendition_id !== null)
-      || db.prepare('SELECT 1 FROM media WHERE post_id=?').get(postId)
-      || db.prepare('SELECT 1 FROM content_media WHERE post_id=?').get(postId)) {
+      || (!generated && db.prepare('SELECT 1 FROM media WHERE post_id=?').get(postId))
+      || (!generated && db.prepare('SELECT 1 FROM content_media WHERE post_id=?').get(postId))) {
       deny('POLICY_DENIED', 409, 'Черновик содержит неподдерживаемые ресурсы.');
     }
     for (const target of targets) {
@@ -195,7 +214,7 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
         || original.status !== 'DRAFT') {
         deny('RECOVERY_NEEDED', 409, 'Не удалось подтвердить квитанцию.');
       }
-      const revision = readRevision(postId, original.contentVersion);
+      const revision = readRevision(postId, original.contentVersion,post.content_format);
       const originalTargets = JSON.parse(revision.targets_json) as Array<{ accountId?: string }>;
       const currentIds = targets.map(t => t.account_id);
       const historicIds = originalTargets.map(t => t.accountId).sort();
@@ -222,7 +241,7 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
       ...(patch.bodyPlain !== undefined ? { body: patch.bodyPlain } : {})
     });
     if (resolved.scheduleMode !== 'MANUAL' || resolved.scheduledAt !== null
-      || resolved.contentFormat !== 'TEXT_ONLY' || resolved.publicationKind !== 'FEED'
+      || resolved.contentFormat !== post.content_format || resolved.publicationKind !== 'FEED'
       || resolved.targets.length !== targets.length || resolved.overrides.length !== 0
       || resolved.targets.some(t => !targets.some(x => x.account_id === t.accountId))) {
       deny('POLICY_DENIED', 409, 'Канонический редактор изменил запрещённые поля.');
@@ -238,7 +257,10 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
       ].join(' ')).run(resolved.title, resolved.body, resolved.bodyRichJson,
         postId, patch.expectedContentVersion, 'agent-api');
     }, { status: 'DRAFT', editorialStage: 'DRAFT' });
-    const revision = readRevision(postId, saved.contentVersion);
+    const revision = readRevision(postId, saved.contentVersion,post.content_format);
+    if(generated&&(revision.media_json!==generated.media_json||revision.content_media_json!==generated.content_media_json)){
+      deny('CONTENT_VERSION_CONFLICT',409,'Вложения изменились. Обновите публикацию.');
+    }
     if (revision.id !== saved.revision.id) {
       deny('RECOVERY_NEEDED', 409, 'Не удалось подтвердить новую ревизию.');
     }

@@ -545,6 +545,9 @@ try {
     }
     const attachment = db.prepare('SELECT relative_path FROM media WHERE post_id=?').all(doc.postId);
     assert.equal(attachment.length, 1);
+    const importedPost=JSON.parse((await getPublication(doc.postId)).content[0].text);
+    assert.equal((await client.callTool({name:'publikator_edit_text_draft',arguments:{
+      ...revision,expectedContentVersion:importedPost.contentVersion,idempotencyKey:'reject-import'}})).isError,true);
     const mediaPath = '/public-media/' + attachment[0].relative_path;
     assert.equal((await app.inject({ method: 'GET', url: mediaPath })).statusCode, 404);
     assert.equal((await app.inject({ method: 'HEAD', url: mediaPath })).statusCode, 404);
@@ -608,6 +611,24 @@ try {
     assert.equal(calendar.json().items.some(p=>p.id===status.postId),false);
     assert.equal(calendar.json().proposalItems.find(p=>p.id===status.postId)?.proposed_at_utc,status.proposedAtUtc);
     assert.throws(()=>db.prepare("UPDATE posts SET schedule_mode='AT' WHERE id=?").run(status.postId),/AGENT_OWNER_CONSENT_REQUIRED/);
+    const caption={postId:status.postId,expectedContentVersion:generated.contentVersion,
+      bodyPlain:'Новая подпись',idempotencyKey:'edit-generated-media'};
+    const changeCaption=args=>client.callTool({name:'publikator_edit_text_draft',arguments:args});
+    const changed=await changeCaption(caption);
+    assert.ok(!changed.isError,changed.content[0].text);
+    const savedCaption=JSON.parse(changed.content[0].text);
+    assert.equal(savedCaption.contentVersion,generated.contentVersion+1);
+    assert.equal(savedCaption.contentFormat,'IMAGE');
+    assert.deepEqual(JSON.parse((await changeCaption(caption)).content[0].text),savedCaption);
+    assert.equal((await changeCaption({...caption,idempotencyKey:'stale-caption'})).isError,true);
+    const latest=JSON.parse((await getPublication(status.postId)).content[0].text);
+    assert.equal(latest.bodyPlain,caption.bodyPlain);
+    assert.equal(latest.status,'DRAFT');
+    assert.equal(latest.scheduleMode,'MANUAL');
+    assert.deepEqual(latest.targets,generated.targets);
+    assert.deepEqual(latest.media,generated.media);
+    assert.equal(paid,1);
+    console.log('MCP-CAPTION generated media preserved PASS');
     assert.equal((await set({...settings,mode:'unlimited'})).statusCode,200);
     assert.equal(taskSettings().mode,'unlimited');
     const interrupted={...task,idempotencyKey:'test-interrupted'};
