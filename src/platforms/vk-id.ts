@@ -58,7 +58,7 @@ async function requestTokens(params: URLSearchParams, secret: { code: string } |
   // Same HTTPS transport as the built-in public web gateway. Only the socket
   // address changes. Undici retains the VK hostname for TLS and HTTP.
   const gateway = process.env.PUBLIKATOR_SEARCH_GATEWAY?.trim();
-  if (gateway && !isIPv4(gateway)) throw new VkIdError('VK_ID_NETWORK');
+  if (gateway && (!isIPv4(gateway) || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(gateway))) throw new VkIdError('VK_ID_NETWORK');
   const dispatcher = gateway ? new Agent({ connect: { lookup: ((_host: string, opts: any, cb: any) =>
     opts?.all ? cb(null, [{ address: gateway, family: 4 }]) : cb(null, gateway, 4)) as any } }) : undefined;
   try {

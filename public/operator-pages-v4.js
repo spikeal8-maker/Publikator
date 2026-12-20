@@ -170,14 +170,53 @@ function maxCapabilityCard(profile) {
   </div>`;
 }
 
-async function startVkAuthorization(name, destinationKind, groupId) {
+function mountVkIdSetup(button) {
+  const setup = document.createElement('details');
+  setup.className = 'full operator-vk-id-setup';
+  setup.innerHTML = `<summary>Настроить вход через своё приложение VK ID</summary>
+    <p>В <a href="https://id.vk.com/about/business/go" target="_blank" rel="noopener noreferrer">кабинете VK ID</a> выберите своё веб-приложение или создайте его. Укажите адрес возврата</p>
+    <code></code>
+    <label>ID приложения VK ID<input type="text" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="Числовой ID приложения"></label>
+    <label class="target-check"><input type="checkbox"> Запросить также доступ к видео</label>
+    <p class="operator-field-help">Укажите только публичный номер приложения. Нажмите «Подключить через VK» и разрешите доступ в VK. Публикатор отдельно проверит загрузку фото.</p>`;
+  setup.querySelector('code').textContent = location.origin + '/api/vk/oauth/callback';
+  try {
+    const remembered = localStorage.getItem('publikator.vkId.client');
+    if (/^[1-9]\d{0,14}$/.test(remembered || '')) {
+      setup.querySelector('input').value = remembered;
+      setup.open = true;
+    }
+  } catch { /* The app ID may also be entered for this login only. */ }
+  button.before(setup);
+  return setup;
+}
+
+async function startVkAuthorization(name, destinationKind, groupId, setup, uploaderId) {
   const params = new URLSearchParams({ name, destinationKind });
   if (destinationKind === 'COMMUNITY') params.set('groupId', groupId);
-  const started = await operatorApi(`/api/vk/oauth/start?${params}`);
+  const clientId = setup.querySelector('input').value.trim();
+  const video = setup.querySelector('input[type=checkbox]').checked;
+  if ((clientId || setup.open) && !/^[1-9]\d{0,14}$/.test(clientId)) {
+    setup.open = true;
+    throw new Error('Укажите числовой ID приложения VK ID.');
+  }
+  const started = clientId
+    ? await operatorApi('/api/vk/id/start', { method: 'POST', body: JSON.stringify({
+        clientId, name, destinationKind, groupId: params.get('groupId') || undefined, video, uploaderId
+      }) })
+    : await operatorApi(`/api/vk/oauth/start?${params}`);
   const url = typeof started?.authorizationUrl === 'string' ? new URL(started.authorizationUrl) : null;
-  if (!url || url.origin !== 'https://oauth.vk.com' || url.username || url.password || url.pathname !== '/authorize') {
+  const expected = clientId ? 'https://id.vk.ru' : 'https://oauth.vk.com';
+  if (!url || url.origin !== expected || url.username || url.password || url.pathname !== '/authorize'
+    || (clientId && (url.searchParams.get('client_id') !== clientId ||
+        url.searchParams.get('redirect_uri') !== location.origin + '/api/vk/oauth/callback' ||
+        url.searchParams.get('code_challenge_method') !== 'S256' || !url.searchParams.get('code_challenge')))) {
     throw new Error('VK: сервер не предоставил правильную ссылку авторизации.');
   }
+  try {
+    if (clientId) localStorage.setItem('publikator.vkId.client', clientId);
+    else localStorage.removeItem('publikator.vkId.client');
+  } catch { /* Storage is optional. */ }
   window.location.assign(url.href);
 }
 
@@ -203,17 +242,19 @@ function mountVkUploaderHelp(form, account, accounts) {
     </details>`;
   panel.querySelector('code').textContent = location.origin + '/api/vk/oauth/callback';
   const button = panel.querySelector('button');
+  const setup = button ? mountVkIdSetup(button) : null;
   if (button) button.onclick = async () => {
     const status = panel.querySelector('[role="status"]');
     status.textContent = 'Открываю авторизацию VK…';
     button.disabled = true;
     try {
-      await startVkAuthorization('VK ' + groupId, 'COMMUNITY', groupId);
+      await startVkAuthorization('VK ' + groupId, 'COMMUNITY', groupId, setup, account.id);
     } catch (error) {
+      setup.open = true;
       status.textContent = error?.httpStatus === 503
-        ? 'Вход через VK пока не настроен на сервере. Ключ сообщества сохранён.'
-        : 'Не удалось открыть авторизацию VK. Повторите попытку позже.';
-      panel.querySelector('details').open = true;
+        ? 'Вход через VK пока не настроен. Укажите ID приложения выше. Ключ сообщества сохранён.'
+        : 'Проверьте ID приложения, адрес возврата и выбранное сообщество.';
+      panel.querySelector('details:not(.operator-vk-id-setup)').open = true;
     } finally {
       button.disabled = false;
     }
@@ -258,6 +299,7 @@ function renderSocialConnectForm(platform) {
   invalidate();
   const oauthButton = host.querySelector('#operator-vk-oauth');
   if (oauthButton) {
+    const setup = mountVkIdSetup(oauthButton);
     // The form result lives below the credential fields. OAuth feedback must
     // appear next to the pressed button or the action looks unresponsive.
     const oauthFeedback = document.createElement('div');
@@ -278,12 +320,13 @@ function renderSocialConnectForm(platform) {
         const groupId = String(data.get('groupId') || '').trim();
         if (!name) throw new Error('Укажите название подключения.');
         if (destinationKind === 'COMMUNITY' && !groupId) throw new Error('Укажите ID или ссылку сообщества.');
-        await startVkAuthorization(name, destinationKind, groupId);
+        await startVkAuthorization(name, destinationKind, groupId, setup);
       } catch (error) {
         const message = error instanceof Error ? error.message : '';
         // Accept only known application-owned OAuth errors, never echo an
         // arbitrary network/provider exception or a credential-like string.
-        const safe = /^(VK OAuth не настроен:|VK OAuth настроен некорректно$|Укажите название подключения\.$|Укажите ID или ссылку сообщества\.$|VK: сервер не предоставил)/.test(message)
+        if (error?.httpStatus === 503 || setup.querySelector('input').value) setup.open = true;
+        const safe = /^(Укажите числовой ID приложения VK ID\.$|VK OAuth не настроен:|VK OAuth настроен некорректно$|Укажите название подключения\.$|Укажите ID или ссылку сообщества\.$|VK: сервер не предоставил)/.test(message)
           ? message : 'Не удалось открыть авторизацию VK. Проверьте настройки VK OAuth и доступность сервера.';
         oauthFeedback.className = 'operator-result error';
         oauthFeedback.setAttribute('role', 'alert');

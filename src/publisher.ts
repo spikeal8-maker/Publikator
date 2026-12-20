@@ -1,4 +1,6 @@
 import { decryptJson } from './crypto.js';
+import { VkIdError, vkIdErrors } from './platforms/vk-id.js';
+import { needsVkIdRefresh, refreshVkIdAccount } from './social-account-credentials.js';
 import { db, event, nowIso, type Platform, type TargetState } from './db.js';
 import type { ContentFormat, PublicationKind } from './domain/content-domain.js';
 import { mediaPublicUrl } from './media.js';
@@ -435,6 +437,18 @@ async function publishTargetInternal(targetId: string, forcedRevisionId?: string
   event({ postId: target.post_id, accountId: target.account_id, type: 'publish_started', message: `Публикация начата: ${target.platform}` });
 
   try {
+    // A text-only GROUP post never depends on a secondary photo grant.
+    if (target.platform === 'vk' && (input.credentials.authKind !== 'COMMUNITY' || input.media.length > 0)
+      && needsVkIdRefresh(input.credentials)) {
+      try {
+        input.credentials = await refreshVkIdAccount(target.account_id, target.credentials_encrypted);
+        platformPublisher.validate(input);
+      } catch (error) {
+        throw new PlatformError(error instanceof VkIdError ? error.message : vkIdErrors.VK_ID_REFRESH, {
+          retryable: error instanceof VkIdError && error.reason === 'VK_ID_NETWORK', outcomeUnknown: false
+        });
+      }
+    }
     const result = await platformPublisher.publish(input);
     db.prepare(`UPDATE post_targets SET state='PUBLISHED', external_id=?, external_url=?, published_at=?, next_attempt_at=NULL, updated_at=? WHERE id=? AND state='PUBLISHING'`)
       .run(result.externalId, result.externalUrl ?? null, nowIso(), nowIso(), targetId);
