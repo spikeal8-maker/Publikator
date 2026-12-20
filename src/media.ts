@@ -41,7 +41,11 @@ type PreparedImage = {
   sha256: string;
 };
 
-async function prepareImage(input: Buffer): Promise<PreparedImage> {
+function isPhotoStory(postId: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM posts WHERE id=? AND publication_kind='STORY' AND content_format='STORY_SEQUENCE'").get(postId));
+}
+
+async function prepareImage(input: Buffer, story = false): Promise<PreparedImage> {
   if (input.byteLength > config.maxImageBytes) throw new Error(`Изображение больше ${config.maxImageBytes} байт`);
   try {
     const source = sharp(input, { failOn: 'error' }).rotate();
@@ -50,6 +54,7 @@ async function prepareImage(input: Buffer): Promise<PreparedImage> {
     if (sourceMetadata.width > MAX_IMAGE_DIMENSION || sourceMetadata.height > MAX_IMAGE_DIMENSION) {
       throw new Error(`Изображение превышает ${MAX_IMAGE_DIMENSION}×${MAX_IMAGE_DIMENSION}`);
     }
+    if (story) source.resize(1080, 1920, { fit: 'contain', background: '#101827' });
     const result = await source.flatten({ background: '#ffffff' }).jpeg({ quality: 92, mozjpeg: true })
       .toBuffer({ resolveWithObject: true });
     if (result.data.byteLength > config.maxImageBytes) throw new Error(`Нормализованное изображение больше ${config.maxImageBytes} байт`);
@@ -86,6 +91,7 @@ export function syncImageContentFormat(postId: string): 'TEXT_ONLY' | 'IMAGE' | 
 function insertPreparedImage(postId: string, originalName: string, prepared: PreparedImage, mediaId: string): MediaRow {
   const duplicate = duplicateMedia(postId, prepared.sha256);
   if (duplicate) return duplicate;
+  if (isPhotoStory(postId) && listMedia(postId).length >= 10) throw new Error('В одной серии до 10 фотоисторий.');
   const relativePath = path.posix.join(postId, `${mediaId}.jpg`);
   const nextOrder = (db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM media WHERE post_id=?')
     .get(postId) as { next_order: number }).next_order;
@@ -108,7 +114,7 @@ async function writePreparedFile(postId: string, mediaId: string, prepared: Prep
 }
 
 export async function saveImage(postId: string, originalName: string, input: Buffer): Promise<MediaRow> {
-  const prepared = await prepareImage(input);
+  const prepared = await prepareImage(input, isPhotoStory(postId));
   const duplicate = duplicateMedia(postId, prepared.sha256);
   if (duplicate) return duplicate;
   const mediaId = id('med');
@@ -128,7 +134,7 @@ export async function saveImageVersioned(
   guard?: MediaCommitGuard,
 ): Promise<{ media: MediaRow; contentVersion: number }> {
   assertContentVersion(postId, expectedContentVersion);
-  const prepared = await prepareImage(input);
+  const prepared = await prepareImage(input, isPhotoStory(postId));
   const duplicate = duplicateMedia(postId, prepared.sha256);
   if (duplicate) {
     return db.transaction(() => {
@@ -161,6 +167,7 @@ export async function saveVideoVersioned(
 ): Promise<{ media: MediaRow; poster: MediaRow; contentVersion: number }> {
   assertContentVersion(postId, expectedContentVersion);
   const kind = (db.prepare('SELECT publication_kind FROM posts WHERE id=?').get(postId) as { publication_kind: string } | undefined)?.publication_kind;
+  if (isPhotoStory(postId)) throw new Error('В фотоисторию можно добавить только изображения.');
   if (kind !== 'FEED' && listMedia(postId).length) throw new Error('Смешанные вложения доступны только для обычных публикаций');
   const preparedVideo = await prepareVideoUpload(originalName, input);
   let videoAbsolutePath: string | null = null;

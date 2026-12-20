@@ -243,7 +243,7 @@ export function capabilityIssues(platform: Platform, input: PublishInput): Capab
   if (platform === 'vk' && kind === 'STORY') {
     if (input.text.trim()) issues.push({ code: 'VK_STORY_TEXT', message: 'Для истории VK разместите надпись на фото.' });
     if (!input.media.length || input.media.length > 10 || input.media.some(m =>
-        m.mime_type !== 'image/jpeg' || m.width !== 1080 || m.height !== 1920 || !(m.size_bytes > 0 && m.size_bytes <= 10_000_000))) {
+        m.mime_type !== 'image/jpeg' || m.width !== 1080 || m.height !== 1920 || m.size_bytes > 10_000_000)) {
       issues.push({ code: 'VK_STORY_FRAME', message: 'История VK требует от 1 до 10 фото 1080 × 1920 до 10 МБ.' });
     }
   }

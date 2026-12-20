@@ -150,6 +150,8 @@ function claimTarget(targetId: string, revisionId: string): boolean {
 }
 
 export function ensureTargets(postId: string): void {
+  // A project default must never add a new recipient to an explicit story.
+  if (db.prepare("SELECT 1 FROM posts WHERE id=? AND publication_kind='STORY'").get(postId)) return;
   const now = nowIso();
   const post = db.prepare('SELECT project_id,created_at FROM posts WHERE id=?')
     .get(postId) as { project_id: string; created_at: string } | undefined;

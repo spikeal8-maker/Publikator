@@ -295,14 +295,8 @@ export async function checkVkConnection(credentials: Record<string, unknown>): P
       'photos.save',
       'Сохранение изображения в альбом не входит в текущий подтверждённый Publikator adapter.'
     ),
-    vkMethodNotImplemented(
-      'stories.getPhotoUploadServer',
-      'Stories пока не включены в production capability Publikator.'
-    ),
-    vkMethodNotImplemented(
-      'stories.save',
-      'Stories пока не включены в production capability Publikator.'
-    )
+    vkMethodNotChecked('stories.getPhotoUploadServer', 'Фотоистории сообщества проверяются отдельно при обновлении прав.'),
+    vkMethodNotChecked('stories.save', 'Проверка подключения не публикует истории.')
   ];
 
   try {
