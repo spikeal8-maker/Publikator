@@ -190,7 +190,7 @@ export function platformPreviews(postId: string): PlatformPreview[] {
       : publishMedia.length > 1 ? 'CAROUSEL' : publishMedia.some(m => m.mime_type.startsWith('video/')) ? 'VIDEO'
       : publishMedia.length ? 'IMAGE' : 'TEXT';
     const profile = readCapabilityProfile(target.account_id);
-    const access = (format === 'IMAGE' || format === 'CAROUSEL') && expiredMiniPhotos(profile)
+    const access: ReturnType<typeof previewAccess> = (format === 'IMAGE' || format === 'CAROUSEL') && expiredMiniPhotos(profile)
       ? { format, state: 'BLOCKED' as const, checkedAt: profile.checkedAt, code: 'VK_MINI_EXPIRED',
           message: 'Срок доступа к фото истёк. Подключите мини-приложение VK заново в разделе «Соцсети».' }
       : previewAccess(profile, format);
