@@ -6,7 +6,7 @@ const { PLATFORM_CAPABILITIES } = await import('../dist/platforms/capabilities.j
 
 for (const platform of ['telegram', 'vk', 'max', 'instagram']) {
   assert.equal(PLATFORM_CAPABILITIES[platform].supportsVideo, platform !== 'instagram', `${platform} implemented feed-video scope`);
-  assert.equal(PLATFORM_CAPABILITIES[platform].supportsStories, false);
+  assert.equal(PLATFORM_CAPABILITIES[platform].supportsStories, platform === 'vk');
   assert.equal(PLATFORM_CAPABILITIES[platform].supportsShortVideo, false);
   assert.equal(PLATFORM_CAPABILITIES[platform].verification.richMediaPendingLiveAcceptance, true);
 }

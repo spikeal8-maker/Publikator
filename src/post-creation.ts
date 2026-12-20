@@ -15,7 +15,7 @@ export type NewDraftPostInput = {
   contentFormat?: 'TEXT_ONLY' | 'IMAGE' | 'CAROUSEL' | 'VIDEO' | 'VERTICAL_VIDEO' | 'STORY_SEQUENCE';
   targetAccountIds?: string[];
   actorSource?: RevisionActorSource;
-  // Allow an empty caption only while building an explicit FEED/MEDIA draft.
+  // Media-only drafts include captionless VK photo stories.
   // READY still validates actual attached media and each target capability.
   allowMediaOnlyDraft?: boolean;
 };
@@ -25,7 +25,8 @@ export function createDraftPost(input: NewDraftPostInput): any {
     .get(input.projectId) as { id: string; default_timezone: string } | undefined;
   if (!project) throw new Error('Проект не найден');
   const allowedEmptyMediaCaption = input.allowMediaOnlyDraft === true &&
-    (input.publicationKind ?? 'FEED') === 'FEED' && input.contentFormat === 'IMAGE';
+    (((input.publicationKind ?? 'FEED') === 'FEED' && input.contentFormat === 'IMAGE') ||
+      (input.publicationKind === 'STORY' && input.contentFormat === 'STORY_SEQUENCE'));
   if (!input.title.trim() || (!input.body.trim() && !allowedEmptyMediaCaption)) {
     throw new Error('Заголовок и текст обязательны');
   }

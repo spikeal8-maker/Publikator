@@ -74,6 +74,12 @@ jobs:
           set -euo pipefail
           find public -maxdepth 1 -type f -name '*.js' -print0 | sort -z | xargs -0 -n1 node --check
 
+      - name: VK-STORY-COMMUNITY-001 photo story ownership, immutable frames and partial recovery
+        run: node scripts/vk-story-community-e2e.mjs
+
+      - name: CRED-01C canonical save and recheck
+        run: node scripts/cred-01c-save-recheck-e2e.mjs
+
       - name: VK-MINI-PHOTO-001 isolated photo consent, expiry, browser and no publication
         run: node scripts/vk-mini-photo-e2e.mjs
 
@@ -365,9 +371,6 @@ jobs:
 
       - name: CRED-01B structured credential inspection
         run: node scripts/cred-01b-structured-inspection-e2e.mjs
-
-      - name: CRED-01C canonical save and recheck
-        run: node scripts/cred-01c-save-recheck-e2e.mjs
 
       - name: CRED-01C exhaustive runtime credential mutation inventory
         run: node scripts/cred-01c-mutation-inventory-e2e.mjs

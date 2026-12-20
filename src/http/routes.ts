@@ -101,7 +101,24 @@ function vkDestinationMetadata(credentialsEncrypted: string): {
   }
 }
 
+function validVkStoryTargets(ids: unknown): boolean {
+  if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) return false;
+  return ids.every(id => {
+    if (typeof id !== 'string' || !db.prepare("SELECT 1 FROM social_accounts WHERE id=? AND platform='vk' AND enabled=1").get(id)) return false;
+    const profile = readCapabilityProfile(id);
+    return profile.profileCurrent && profile.lastCheckStatus === 'SUCCESS' && profile.providerType === 'GROUP' &&
+      profile.semantic?.destination?.kind === 'COMMUNITY' && profile.semantic.destination.ownershipConfirmed &&
+      profile.semantic.publicationReadiness.STORY.state === 'READY';
+  });
+}
+
 function editorContentFormat(body: Record<string, any>, current?: any): string {
+  if (body.contentFormat === 'VK_STORY') {
+    if (current && (current.publication_kind !== 'STORY' || current.content_format !== 'STORY_SEQUENCE')) {
+      throw new Error('Для истории создайте отдельную публикацию.');
+    }
+    return 'STORY_SEQUENCE';
+  }
   if (body.contentFormat === undefined) return current?.content_format || 'IMAGE';
   if (!['TEXT_ONLY', 'MEDIA'].includes(body.contentFormat)) throw new Error('Выберите формат «Только текст» или «С медиа»');
   if (body.contentFormat === 'MEDIA') return current?.content_format === 'TEXT_ONLY' ? 'IMAGE' : current?.content_format || 'IMAGE';
@@ -772,7 +789,14 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     let content: { body: string; bodyRichJson: string };
     try { content = resolvedPostBody(body); }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) }); }
-    const isExplicitMediaDraft = body.contentFormat === 'MEDIA';
+    const story = body.contentFormat === 'VK_STORY';
+    if (story && (content.body.trim() || !validVkStoryTargets(body.targetAccountIds))) {
+      return reply.code(400).send({ error: 'Для фотоистории выберите проверенное сообщество VK и оставьте подпись пустой.' });
+    }
+    if (body.publicationKind !== undefined && body.publicationKind !== (story ? 'STORY' : 'FEED')) {
+      return reply.code(400).send({ error: 'Тип публикации и формат несовместимы.' });
+    }
+    const isExplicitMediaDraft = body.contentFormat === 'MEDIA' || story;
     if (!title || (!content.body.trim() && !isExplicitMediaDraft)) {
       return reply.code(400).send({ error: 'Заголовок и текст обязательны' });
     }
@@ -787,7 +811,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     try { contentFormat = editorContentFormat(body); }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) }); }
     const created = createDraftPost({
-      contentFormat: contentFormat as 'TEXT_ONLY' | 'IMAGE',
+      publicationKind: story ? 'STORY' : 'FEED',
+      contentFormat: contentFormat as 'TEXT_ONLY' | 'IMAGE' | 'STORY_SEQUENCE',
       projectId,
       title,
       body: content.body,
@@ -797,7 +822,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       scheduledAtUtc: schedule.scheduledAtUtc,
       scheduleTimezone: schedule.scheduleTimezone,
       allowMediaOnlyDraft: isExplicitMediaDraft,
-      ...(isOwnerAutomationRequest(request) ? { targetAccountIds: Array.isArray(body.targetAccountIds) ? body.targetAccountIds : [] } : {}),
+      ...(story || isOwnerAutomationRequest(request) ? { targetAccountIds: Array.isArray(body.targetAccountIds) ? body.targetAccountIds : [] } : {}),
       actorSource: ownerAutomationActorSource(request)
     });
     return reply.code(201).send(postView(created));
@@ -816,8 +841,12 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     try { content = resolvedPostBody(body, current); }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) }); }
     const mode = body.scheduleMode === undefined ? current.schedule_mode : String(body.scheduleMode);
+    if (current.publication_kind === 'STORY' && current.content_format === 'STORY_SEQUENCE' &&
+        content.body.trim() && body.contentFormat === 'VK_STORY') {
+      return reply.code(400).send({ error: 'Надпись для истории VK добавляется на фотографию.' });
+    }
     const mediaCaptionOptional = contentFormat !== 'TEXT_ONLY' &&
-      (body.contentFormat === 'MEDIA' || listMedia(params.id).length > 0);
+      (body.contentFormat === 'MEDIA' || body.contentFormat === 'VK_STORY' || listMedia(params.id).length > 0);
     if (!title || (!content.body.trim() && !mediaCaptionOptional)) {
       return reply.code(400).send({ error: 'Заголовок и текст обязательны' });
     }
@@ -849,6 +878,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!Array.isArray(body.accountIds) || body.accountIds.some((value: unknown) => typeof value !== 'string')) return reply.code(400).send({ error: 'accountIds должен быть массивом строк' });
     try {
       const version = expectedContentVersion(request, body);
+      const story = db.prepare("SELECT 1 FROM posts WHERE id=? AND publication_kind='STORY' AND content_format='STORY_SEQUENCE'").get(params.id);
+      if (story && !validVkStoryTargets(body.accountIds)) return reply.code(400).send({ error: 'Выберите только сообщества с доступом к фотоисториям VK.' });
       const committed = commitContentEdit(params.id, version, 'manual', () => setTargetSelection(params.id, body.accountIds as string[]));
       return { ok: true, contentVersion: committed.contentVersion, targets: (postView(db.prepare('SELECT * FROM posts WHERE id=?').get(params.id)) as any).targets };
     } catch (error) {

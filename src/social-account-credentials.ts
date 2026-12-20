@@ -241,7 +241,12 @@ function profileInput(
     runtimePrerequisites: inspection.runtimePrerequisiteEvidence,
     remediation: inspection.remediation,
     warnings: inspection.warnings,
-    adapterCapability: adapterCapability(platform)
+    adapterCapability: {
+      ...adapterCapability(platform),
+      // This adapter publishes photo stories only with the community's own credential.
+      ...(platform === 'vk' && (inspection.credential.providerType !== 'GROUP' || inspection.destination?.kind !== 'COMMUNITY')
+        ? { STORY: false } : {})
+    }
   };
 }
 
@@ -302,6 +307,9 @@ function verifiedPublisherCredentials(
   if (platform !== 'vk') return raw;
   const destination = inspection.destination;
   const common = { ...raw };
+  // Only a fresh, positive check may opt a community into photo stories.
+  // Omit this optional flag on legacy/non-story credentials and on revocation.
+  delete common.storyPublishReady;
   if (inspection.credential.validity !== 'CONFIRMED'
     || !destination || destination.resolutionState !== 'CONFIRMED' || !destination.id) {
     return { ...common, authKind: 'PENDING' };
@@ -323,6 +331,7 @@ function verifiedPublisherCredentials(
       authKind: 'COMMUNITY',
       tokenGroupId: destination.id,
       textPublishReady: textReady,
+      ...(profile.semantic.publicationReadiness.STORY.state === 'READY' ? { storyPublishReady: true } : {}),
       photoPublishReady: photosReady,
       uploadUserId: photosReady ? inspection.verifiedVkUploadUserId : null,
       photoSetupError: photosReady ? null : (inspection.publicationEvidence.IMAGE?.reason || 'Подтвердите USER ключ загрузки фотографий')

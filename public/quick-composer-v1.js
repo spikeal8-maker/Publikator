@@ -115,7 +115,7 @@ export async function openQuickComposer(options = {}) {
     if (!overlay.isConnected) return;
     recovery = createComposerRecovery(auth);
     state = {
-      projects, accounts, pending: [], savedId: null, version: null,
+      projects, accounts, story: false, pending: [], savedId: null, version: null,
       busy: false, finished: false, uncertainPublish: false, dirty: false,
       scheduleTimezone: null, scheduleMode: 'MANUAL', remoteMediaOrder: [],
       restoredScheduleTimezone: null, recoveryRequiredFiles: 0,
@@ -142,7 +142,12 @@ export async function openQuickComposer(options = {}) {
       '<header class="qc-head"><div><p class="qc-eyebrow">ОДНА ПУБЛИКАЦИЯ — НЕСКОЛЬКО ПЛОЩАДОК</p>' +
         '<h2 id="qc-title">Создать публикацию</h2></div><button id="qc-close" class="qc-icon-button" type="button" aria-label="Закрыть редактор">×</button></header>' +
       '<div class="qc-main">' +
-        '<section class="qc-editor"><label class="qc-label" for="qc-text">Текст публикации</label>' +
+        '<section class="qc-editor">' +
+          '<div id="qc-kind" role="group" aria-label="Куда отправить материал">' +
+            '<button type="button" id="qc-feed" aria-pressed="true">Пост</button>' +
+            '<button type="button" id="qc-story" aria-pressed="false">История VK</button></div>' +
+          '<p id="qc-story-tip" class="qc-muted" hidden></p>' +
+          '<label class="qc-label" for="qc-text">Текст публикации</label>' +
           '<textarea id="qc-text" rows="8" placeholder="Напишите текст или добавьте фото и видео ниже." autofocus></textarea>' +
           '<span id="qc-recovery-note" class="qc-muted" role="status" aria-live="polite"></span>' +
           '<div id="qc-recovery-warning" class="qc-recovery-warning"><strong>Возможен уже сохранённый черновик</strong>' +
@@ -251,6 +256,60 @@ export async function openQuickComposer(options = {}) {
     const targetPicker = root.querySelector('#qc-target-picker');
     const targetToggle = root.querySelector('#qc-target-toggle');
 
+    function allowsStory(account) {
+      const profile = account?.capabilityProfile;
+      return account?.platform === 'vk' && account.enabled && account.destination_kind === 'COMMUNITY' &&
+        profile?.profileCurrent && profile.lastCheckStatus === 'SUCCESS' && profile.providerType === 'GROUP' &&
+        profile.semantic?.publicationReadiness?.STORY?.state === 'READY';
+    }
+    function showKind() {
+      const story = state.story;
+      const locked = state.busy || state.finished || state.uncertainPublish;
+      root.classList.toggle('qc-story-mode', story);
+      for (const type of ['feed', 'story']) {
+        const button = root.querySelector('#qc-' + type);
+        button.setAttribute('aria-pressed', String(story === (type === 'story')));
+        button.disabled = locked || Boolean(state.savedId);
+      }
+      const eligible = state.accounts.filter(allowsStory);
+      const tip = root.querySelector('#qc-story-tip');
+      tip.hidden = !story;
+      tip.textContent = eligible.length
+        ? 'Только истории сообществ VK. Добавьте до 10 фото. Каждый кадр впишется в 9:16 без обрезки. Разместите текст на самом фото.'
+        : 'Нет доступного сообщества. В «Соцсети» нажмите «Проверить» у группы VK с правом на истории.';
+      root.querySelector('.qc-target-head p').textContent = story
+        ? 'Только группы с подтверждённым правом на истории' : 'Выберите любое количество ваших подключений';
+      for (const input of root.querySelectorAll('input[name="qc-account"]')) {
+        const account = state.accounts.find(a => a.id === input.value);
+        const hidden = story && !allowsStory(account);
+        if (hidden) input.checked = false;
+        input.disabled = locked || hidden || !account?.enabled;
+        input.closest('label').hidden = hidden;
+      }
+      for (const section of root.querySelectorAll('.qc-account-group')) {
+        section.hidden = !section.querySelector('label:not([hidden])');
+        const count = section.querySelector('h4 span');
+        if (count) count.textContent = section.querySelectorAll('label:not([hidden]):not(.is-disabled)').length + ' доступно';
+      }
+      root.querySelector('#qc-send').textContent = story ? 'Опубликовать историю' : 'Опубликовать сейчас';
+      if (story) root.querySelector('#reusable-block-picker').hidden = true;
+    }
+    function chooseKind(story) {
+      if (state.savedId || state.busy || state.finished || state.uncertainPublish || story === state.story) return;
+      if (story && (state.video || state.recoveryRequiresVideo || text.value.trim() ||
+          state.mediaEdits.size || state.variantEdits.size)) {
+        setStatus('Для истории оставьте только фото. Уберите текст, видео и отдельные версии для площадок.', true);
+        return;
+      }
+      state.story = story;
+      for (const input of root.querySelectorAll('input[name="qc-account"]')) input.checked = false;
+      showKind();
+      syncMediaInputs();
+      markDirty();
+      refreshPreview();
+    }
+    root.querySelector('#qc-feed').onclick = () => chooseKind(false);
+    root.querySelector('#qc-story').onclick = () => chooseKind(true);
     function closeTargetPicker() {
       if (!targetPicker?.classList.contains('is-open')) return;
       targetPicker.classList.remove('is-open');
@@ -364,6 +423,7 @@ export async function openQuickComposer(options = {}) {
           unavailable || previewUnavailable ||
           (element.id === 'qc-project' && Boolean(state.savedId));
       });
+      showKind();
       redrawPhotos();
       redrawVideo();
       refreshMediaVariantControls();
@@ -499,7 +559,7 @@ export async function openQuickComposer(options = {}) {
         option.textContent = accountLabel(account);
         variantChoice.append(option);
       }
-      variantPanel.hidden = chosen.length === 0;
+      variantPanel.hidden = state.story || chosen.length === 0;
       if (!chosen.length) {
         variantText.value = '';
         variantStatus.textContent = '';
@@ -610,8 +670,9 @@ export async function openQuickComposer(options = {}) {
         platform: account.platform,
         enabled: true,
         localDraft: true,
+        publicationKind: state.story ? 'STORY' : 'FEED',
         captionPlacement: account.platform === 'vk' ? 'above' : 'below',
-        contentFormat: Array.isArray(state.mediaEdits.get(account.id))
+        contentFormat: state.story ? 'STORY_SEQUENCE' : Array.isArray(state.mediaEdits.get(account.id))
           ? (state.mediaEdits.get(account.id).length === 1 ? 'IMAGE' : 'CAROUSEL')
           : contentFormat,
         text: state.variantEdits.get(account.id) || text.value.trim(),
@@ -675,7 +736,7 @@ export async function openQuickComposer(options = {}) {
         scheduledAtLocal: root.querySelector('#qc-datetime').value,
         scheduleTimezone: state.restoredScheduleTimezone || projectTimezone(root.querySelector('#qc-project').value),
         ambiguousOffset: root.querySelector('#qc-ambiguous').value,
-        accountIds: selectedIds(),
+        story: state.story, accountIds: selectedIds(),
         variants: [...state.variantEdits.entries()].filter(([id]) => selectedIds().includes(id))
           .map(([accountId, value]) => ({ accountId, text: value })),
         // Unattached files from a restored draft remain required across text,
@@ -701,7 +762,8 @@ export async function openQuickComposer(options = {}) {
       if (photoCount) formats.push(photoCount > 1 ? 'CAROUSEL' : 'IMAGE');
       if (state.video) formats.push('VIDEO');
       if (!formats.length) formats.push('TEXT');
-      const labels = { TEXT:'текст', IMAGE:'фото', CAROUSEL:'альбом', VIDEO:'видео' };
+      if (state.story) formats.splice(0, formats.length, 'STORY');
+      const labels = { STORY:'история', TEXT:'текст', IMAGE:'фото', CAROUSEL:'альбом', VIDEO:'видео' };
       for (const input of root.querySelectorAll('input[name="qc-account"]:not(:disabled)')) {
         const account = state.accounts.find(a => a.id === input.value);
         const profile = account?.capabilityProfile;
@@ -716,7 +778,7 @@ export async function openQuickComposer(options = {}) {
     function syncMediaInputs() {
       const locked = state.busy || state.finished || state.uncertainPublish;
       const cannotAddPhotos = locked || state.pending.length + Number(Boolean(state.video)) >= 10;
-      const cannotAddVideo = locked || Boolean(state.video) || state.pending.length >= 10;
+      const cannotAddVideo = state.story || locked || Boolean(state.video) || state.pending.length >= 10;
       root.querySelector('#qc-files').disabled = cannotAddPhotos;
       root.querySelector('#qc-video-file').disabled = cannotAddVideo;
       root.querySelector('#qc-drop').classList.toggle('is-disabled', cannotAddPhotos);
@@ -902,6 +964,7 @@ export async function openQuickComposer(options = {}) {
       refreshMediaVariantControls();
     }
     function addVideo(file) {
+      if (state.story) { setStatus('В фотоисторию можно добавлять только изображения.', true); return; }
       if (!file || state.busy || state.finished || state.uncertainPublish) return;
       if (state.pending.length >= 10) { setStatus('Не более 10 вложений вместе с видео.', true); return; }
       if (state.video) {
@@ -1068,7 +1131,7 @@ export async function openQuickComposer(options = {}) {
       const ambiguousOffset = root.querySelector('#qc-ambiguous').value;
       return Object.freeze({
         exactScheduledAt: options.scheduledAt && scheduledAtLocal === state.prefilledLocal ? options.scheduledAt : null,
-        action, mode, projectId, scheduledAtLocal, ambiguousOffset,
+        action, mode, projectId, scheduledAtLocal, ambiguousOffset, story: state.story,
         title:root.querySelector('#qc-name').value.trim(),
         requiresQueueToAt:Boolean(state.savedId&&state.savedScheduleMode==='QUEUE'&&mode==='AT'),
         scheduleTimezone: mode === 'AT'
@@ -1094,9 +1157,10 @@ export async function openQuickComposer(options = {}) {
 
     function createPayload(projectId, operation) {
       const payload = {
-        projectId, title: operation.title || titleFromText(operation.body), body: operation.body,
+        projectId, title: operation.title || (operation.story ? 'Фотоистория VK' : titleFromText(operation.body)), body: operation.body,
         bodyRich: operation.bodyRich,
-        contentFormat: operation.images.length || operation.video ? 'MEDIA' : 'TEXT_ONLY',
+        ...(operation.story ? { targetAccountIds: operation.accountIds } : {}),
+        contentFormat: operation.story ? 'VK_STORY' : operation.images.length || operation.video ? 'MEDIA' : 'TEXT_ONLY',
         scheduleMode: operation.mode
       };
       if(operation.requiresQueueToAt)payload.confirmQueueToAt=true;
@@ -1147,7 +1211,7 @@ export async function openQuickComposer(options = {}) {
               scheduledAtLocal: operation.scheduledAtLocal,
               scheduleTimezone: operation.scheduleTimezone,
               ambiguousOffset: operation.ambiguousOffset,
-              accountIds: operation.accountIds, photoCount: operation.images.length,
+              story: operation.story, accountIds: operation.accountIds, photoCount: operation.images.length,
               variants: operation.variants,
               videoRequired: Boolean(operation.video || state.recoveryRequiresVideo)
             });
@@ -1303,6 +1367,11 @@ export async function openQuickComposer(options = {}) {
       if (state.busy || state.uncertainPublish || state.finished) return;
       const chosen = checkedAccounts();
       const operation = snapshotOperation(action, chosen);
+      if (operation.story && (!chosen.length || !chosen.every(allowsStory) || !operation.images.length ||
+          operation.video || operation.body || operation.mediaPlans.length || operation.variants.length)) {
+        setStatus('Выберите сообщество VK и добавьте кадры истории без видео и подписи.', true);
+        return;
+      }
       // Prevent stale plans after a global photo deletion before any mutation.
       const availableMediaIds = new Set(operation.images.map((item) => item.remoteId).filter(Boolean));
       for (const plan of operation.mediaPlans) {
@@ -1340,7 +1409,7 @@ export async function openQuickComposer(options = {}) {
       if(operation.requiresQueueToAt&&!window.confirm('Преобразовать публикацию из очереди в точное время?'))return;
       if (action !== 'save') {
         const what = action === 'send' ? 'Опубликовать сейчас' : operation.mode==='QUEUE' ? 'Подготовить публикацию для автоматической очереди' : 'Запланировать публикацию';
-        if (!window.confirm(what + ' в ' + chosen.length + ' выбранных подключениях?\n\n' +
+        if (!window.confirm(what + (operation.story ? ' · История VK, кадров ' + operation.images.length : '') + ' в ' + chosen.length + ' выбранных подключениях?\n\n' +
           chosen.map(accountLabel).join('\n') + '\n\nПроверьте текст и фотографии.')) return;
       }
       clearPreflightIssues();
@@ -1456,6 +1525,8 @@ export async function openQuickComposer(options = {}) {
         if (['earlier', 'later'].includes(previous.ambiguousOffset)) {
           root.querySelector('#qc-ambiguous').value = previous.ambiguousOffset;
         }
+        state.story = previous.story === true;
+        showKind();
         const validIds = new Set(Array.isArray(previous.accountIds) ? previous.accountIds : []);
         root.querySelectorAll('input[name="qc-account"]').forEach((input) => {
           input.checked = !input.disabled && validIds.has(input.value);
@@ -1513,6 +1584,7 @@ export async function openQuickComposer(options = {}) {
         richEditor.focus();
       }
     });
+    showKind();
     textReady=true;
     if(options.assistantMaterial && !previous && !state.savedId && !text.value && !state.dirty){
       const {text:copy,file}=options.assistantMaterial;

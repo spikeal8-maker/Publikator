@@ -98,14 +98,14 @@ export const PLATFORM_CAPABILITIES: Record<Platform, PlatformCapability> = {
   vk: {
     platform: 'vk',
     supportsFeed: true,
-    supportsStories: false,
+    supportsStories: true,
     supportsShortVideo: false,
     supportsTextOnly: true,
     supportsImage: true,
     supportsVideo: true,
     supportsCarousel: true,
     supportsMixedCarousel: true,
-    supportsStorySequence: false,
+    supportsStorySequence: true,
     maxMediaPerPublication: null,
     allowedMimeTypes: ['image/jpeg', 'video/mp4'],
     aspectRatioRules: [],
@@ -223,6 +223,7 @@ function compositionSupported(capability: PlatformCapability, kind: PublicationK
     return capability.supportsShortVideo && capability.supportsVideo && format === 'VERTICAL_VIDEO';
   }
   if (!capability.supportsStories) return false;
+  if (capability.platform === 'vk') return format === 'STORY_SEQUENCE' && capability.supportsStorySequence;
   if (format === 'IMAGE') return capability.supportsImage;
   if (format === 'VERTICAL_VIDEO') return capability.supportsVideo;
   if (format === 'STORY_SEQUENCE') return capability.supportsStorySequence;
@@ -239,6 +240,13 @@ export function capabilityIssues(platform: Platform, input: PublishInput): Capab
     issues.push({ code: 'UNSUPPORTED_COMPOSITION', message: `${kind}/${format} не поддерживается текущим adapter ${platform}` });
   }
 
+  if (platform === 'vk' && kind === 'STORY') {
+    if (input.text.trim()) issues.push({ code: 'VK_STORY_TEXT', message: 'Для истории VK разместите надпись на фото.' });
+    if (!input.media.length || input.media.length > 10 || input.media.some(m =>
+        m.mime_type !== 'image/jpeg' || m.width !== 1080 || m.height !== 1920 || m.size_bytes > 10_000_000)) {
+      issues.push({ code: 'VK_STORY_FRAME', message: 'История VK требует от 1 до 10 фото 1080 × 1920 до 10 МБ.' });
+    }
+  }
   if (!capability.supportsVideo && input.media.some(media => media.mime_type.startsWith('video/'))) {
     issues.push({ code: 'VIDEO_UNSUPPORTED', message: 'Площадка не поддерживает отправку видео' });
   }
