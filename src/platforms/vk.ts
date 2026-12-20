@@ -218,6 +218,10 @@ export async function checkVkCommunityTextAccess(credentials: Record<string, unk
 }
 
 export async function checkVkPhotoUploadAccess(credentials: Record<string, unknown>): Promise<{ userId: string }> {
+  const mini = credentials.vkMiniGrant as { expiresAt: number } | undefined;
+  if (mini && (!Number.isSafeInteger(mini.expiresAt) || mini.expiresAt <= Date.now() + 120000)) {
+    throw new Error('Срок доступа к фото истёк. Повторите подключение через мини-приложение.');
+  }
   const destination = resolveVkDestination(credentials);
   const common = {
     access_token: requireString(credentials, 'uploadAccessToken'),
@@ -225,7 +229,9 @@ export async function checkVkPhotoUploadAccess(credentials: Record<string, unkno
   };
   // users.get alone is not proof of USER credential eligibility.
   const mask = await vkCall('account.getAppPermissions', common);
-  if (typeof mask !== 'number' || !Number.isSafeInteger(mask) || mask < 0) throw new Error('VK: ключ загрузки не подтверждён как пользовательский');
+  if (typeof mask !== 'number' || !Number.isSafeInteger(mask) || mask < 0 || (mini && !(mask & 4))) {
+    throw new Error('VK account.getAppPermissions: ключ загрузки не подтвердил доступ к фото.');
+  }
   const users = await vkCall('users.get', { ...common, fields: 'screen_name' });
   const userId = normalizeVkUserId(Array.isArray(users) ? users[0]?.id : undefined);
   const server = await vkCall('photos.getWallUploadServer', {

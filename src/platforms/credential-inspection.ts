@@ -1030,7 +1030,7 @@ async function inspectVk(credentials: Record<string, unknown>): Promise<Credenti
     let videoReady = false;
     let verifiedVkVideoUploadUserId: string | null = null;
     let videoReason = 'Добавьте пользовательский ключ с правом video и доступом к сообществу.';
-    if (destination.resolutionState === 'CONFIRMED' && declaredPermissions.includes('wall') && credentials.uploadAccessToken) {
+    if (destination.resolutionState === 'CONFIRMED' && declaredPermissions.includes('wall') && credentials.uploadAccessToken && !credentials.vkMiniGrant) {
       try {
         const checked = await checkVkVideoUploadAccess({ ...credentials, authKind: 'COMMUNITY', groupId: destination.id, destinationKind: 'COMMUNITY' });
         videoReady = true; verifiedVkVideoUploadUserId = checked.userId;
