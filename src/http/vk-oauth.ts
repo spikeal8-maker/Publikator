@@ -148,6 +148,15 @@ const bindingPath = '/api/vk/oauth/callback';
 function vkIdCookie(state: string): string { return 'publikator_vk_' + state; }
 
 export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/vk/id/config', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const clientId = process.env.VK_ID_CLIENT_ID?.trim() || '';
+    if (clientId && !/^[1-9]\d{0,14}$/.test(clientId)) {
+      return reply.code(503).send({ error: 'Проверьте ID приложения VK ID на сервере.' });
+    }
+    return { clientId };
+  });
+
   // A VK ID login is always an explicit operator action. The app ID is public.
   // Use PUBLIC_BASE_URL only. Never take a callback, provider URL or scopes from the caller.
   app.post('/api/vk/id/start', { logLevel: 'silent' }, async (request, reply) => {
@@ -164,6 +173,10 @@ export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void>
     const body = request.body as Record<string, unknown> | null;
     if (!body || typeof body.clientId !== 'string' || !/^[1-9]\d{0,14}$/.test(body.clientId)) {
       return reply.code(400).send({ error: 'Укажите числовой ID своего приложения VK ID.' });
+    }
+    const pinned = process.env.VK_ID_CLIENT_ID?.trim();
+    if (pinned && body.clientId !== pinned) {
+      return reply.code(409).send({ error: 'Приложение VK ID изменилось. Обновите страницу.' });
     }
     let connection: ConnectionRequest;
     const uploaderId = typeof body.uploaderId === 'string' ? body.uploaderId : undefined;
@@ -229,6 +242,8 @@ export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void>
         return reply.code(400).send({ error: 'Повторите вход через VK ID в исходном браузере.' });
       }
       if (query.error) return finish(reply, false, vkIdErrors.VK_ID_CONSENT);
+      const pinned = process.env.VK_ID_CLIENT_ID?.trim();
+      if (pinned && login.clientId !== pinned) return finish(reply, false, vkIdErrors.VK_ID_CONFLICT);
       try {
         const tokens = await exchangeVkIdCode(login, query.code, query.device_id, state);
         if (!authorizedOwner(owner)) throw new VkIdError('VK_ID_CONFLICT');

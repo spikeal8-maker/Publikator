@@ -144,10 +144,12 @@ try {
   assert.equal(calls.some(item => ['binaryUpload', 'photos.saveWallPhoto', 'wall.post'].includes(item.method)), false);
 
   // Use the normal uploader dialog. No secret field should leave the page at login.
+  process.env.VK_ID_CLIENT_ID = '12345678';
   await page.locator('.operator-vk-upload-key').click();
   await upload.locator('input[name="uploadAccessToken"]').fill('manual-must-not-be-sent');
   await upload.locator('.operator-vk-id-setup summary').click();
-  await upload.getByLabel('ID приложения VK ID').fill('12345678');
+  await page.waitForFunction(() => document.querySelector('.operator-vk-id-setup input')?.readOnly === true);
+  assert.equal(await upload.getByLabel('ID приложения VK ID').inputValue(), '12345678');
   await page.route('https://id.vk.ru/authorize**', route => route.fulfill({
     status:200,contentType:'text/html',body:'<h1>VK ID</h1>'
   }));

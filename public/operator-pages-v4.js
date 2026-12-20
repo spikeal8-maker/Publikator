@@ -188,12 +188,23 @@ function mountVkIdSetup(button) {
     }
   } catch { /* The app ID may also be entered for this login only. */ }
   button.before(setup);
+  setup.configLoaded = operatorApi('/api/vk/id/config').then(({ clientId }) => {
+    if (clientId) {
+      const field = setup.querySelector('input');
+      field.value = clientId;
+      field.readOnly = true;
+      setup.querySelector('summary').textContent = 'Приложение VK ID №' + clientId + ' · параметры входа';
+      setup.querySelector('.operator-field-help').textContent = 'Приложение задано на сервере. Установите флажок, если хотите загружать видео.';
+    }
+    return true;
+  }).catch(() => false);
   return setup;
 }
 
 async function startVkAuthorization(name, destinationKind, groupId, setup, uploaderId) {
   const params = new URLSearchParams({ name, destinationKind });
   if (destinationKind === 'COMMUNITY') params.set('groupId', groupId);
+  if (!await setup.configLoaded) throw new Error('VK: сервер не предоставил настройки входа.');
   const clientId = setup.querySelector('input').value.trim();
   const video = setup.querySelector('input[type=checkbox]').checked;
   if ((clientId || setup.open) && !/^[1-9]\d{0,14}$/.test(clientId)) {
@@ -214,7 +225,7 @@ async function startVkAuthorization(name, destinationKind, groupId, setup, uploa
     throw new Error('VK: сервер не предоставил правильную ссылку авторизации.');
   }
   try {
-    if (clientId) localStorage.setItem('publikator.vkId.client', clientId);
+    if (clientId && !setup.querySelector('input').readOnly) localStorage.setItem('publikator.vkId.client', clientId);
     else localStorage.removeItem('publikator.vkId.client');
   } catch { /* Storage is optional. */ }
   window.location.assign(url.href);

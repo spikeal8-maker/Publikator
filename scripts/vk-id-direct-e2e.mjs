@@ -120,6 +120,11 @@ try {
   };
   assert.equal((await inject({method:'POST',url,headers:{cookie,origin:'https://other.test'},payload:personal})).statusCode,403);
   assert.equal((await inject({method:'POST',url,headers,payload:{...personal,clientId:'not-a-number'}})).statusCode,400);
+  process.env.VK_ID_CLIENT_ID = clientId;
+  const settings = '/api/vk/id/config';
+  assert.equal((await inject({method:'GET',url:settings})).statusCode,401);
+  assert.deepEqual((await inject({method:'GET',url:settings,headers})).json(),{clientId});
+  assert.equal((await inject({method:'POST',url,headers,payload:{...personal,clientId:'999'}})).statusCode,409);
   const missing = await begin();
   assert.equal(missing.scope,'photos wall');
   assert.equal((await callback({...missing,cookie:'other=browser'})).statusCode,400);
