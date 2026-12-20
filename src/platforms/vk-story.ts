@@ -1,7 +1,6 @@
-import { isIPv4 } from 'node:net';
+import { vkPhotoDispatcher } from './vk-photo-gateway.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { Agent } from 'undici';
 import { mediaAbsolutePath } from '../media.js';
 import { PlatformError, requireString, type PublishInput, type PublishResult } from './types.js';
 
@@ -38,13 +37,7 @@ export async function vkStoryServer(call: Call, common: Record<string, string>, 
 }
 
 async function upload(url: URL, bytes: Buffer): Promise<string> {
-  const gateway = process.env.PUBLIKATOR_SEARCH_GATEWAY?.trim();
-  if (gateway && (!isIPv4(gateway) || !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(gateway))) {
-    throw new PlatformError('VK: проверьте адрес внутреннего шлюза.');
-  }
-  // Same private SNI route as VK ID. TLS hostname verification remains enabled.
-  const dispatcher = gateway ? new Agent({ connect: { lookup: ((_host: string, opts: any, cb: any) =>
-    opts?.all ? cb(null, [{ address: gateway, family: 4 }]) : cb(null, gateway, 4)) as any } }) : undefined;
+  const dispatcher = vkPhotoDispatcher();
   try {
     const form = new FormData();
     form.set('file', new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }), 'story.jpg');

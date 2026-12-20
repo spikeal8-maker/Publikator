@@ -6,7 +6,7 @@ import sharp from 'sharp';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(),'vk-receipt-'));
 Object.assign(process.env, { NODE_ENV:'test', PUBLIC_BASE_URL:'http://127.0.0.1:18163', DATA_DIR:dir,
-  VK_MINI_APP_ID:'21436588', VK_ID_CLIENT_ID:'88877766', ADMIN_PASSWORD:'temporary-admin-password',
+  PUBLIKATOR_SEARCH_GATEWAY:'172.20.0.1', VK_MINI_APP_ID:'21436588', VK_ID_CLIENT_ID:'88877766', ADMIN_PASSWORD:'temporary-admin-password',
   APP_MASTER_KEY:'temporary-app-master-key-testing-wall-attachments' });
 const { db, migrate } = await import('../dist/db.js');
 const { buildApp } = await import('../dist/app.js');
@@ -24,6 +24,7 @@ const ok = response => Response.json({response});
 globalThis.fetch = async (input, init={}) => {
   const u = new URL(input);
   if(u.origin === 'https://pu.vk.com') {
+    assert.equal(typeof init.dispatcher?.dispatch,'function');
     assert.equal(init.redirect,'error');
     assert.equal(init.body.get('photo').type,'image/jpeg');
     uploads++;
@@ -65,6 +66,13 @@ globalThis.fetch = async (input, init={}) => {
 };
 try {
   await app.ready();
+  const { vkPhotoDispatcher }=await import('../dist/platforms/vk-photo-gateway.js');
+  const gateway=process.env.PUBLIKATOR_SEARCH_GATEWAY;
+  process.env.PUBLIKATOR_SEARCH_GATEWAY='203.0.113.11';
+  assert.throws(vkPhotoDispatcher,/адрес внутреннего шлюза/);
+  delete process.env.PUBLIKATOR_SEARCH_GATEWAY;
+  assert.equal(vkPhotoDispatcher(),undefined);
+  process.env.PUBLIKATOR_SEARCH_GATEWAY=gateway;
   const {account,capabilityProfile}=await saveAndCheckSocialAccount({platform:'vk', name:'Test VK',
     credentials:{accessToken:group,destinationKind:'COMMUNITY',groupId:'321'}});
   await attachVkOauthUploader({accountId:account.id, groupId:'321', userId:'42', uploadAccessToken:user,

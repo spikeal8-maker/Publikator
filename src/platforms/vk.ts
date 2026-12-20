@@ -8,6 +8,7 @@ import type { PublishInput, PublishResult, SocialPublisher } from './types.js';
 import { PlatformError, requireString, responseJson } from './types.js';
 import { compileLiteralPlainText } from '../platform-text.js';
 import { vkFetch } from './vk-transport.js';
+import { vkPhotoDispatcher } from './vk-photo-gateway.js';
 
 const VK_RETRYABLE_CODES = new Set([1, 6, 9, 10, 29]);
 const VK_REQUEST_TIMEOUT_MS = 30_000;
@@ -151,19 +152,24 @@ function isVkPhotoServer(raw: unknown): boolean {
 }
 
 async function uploadWallImage(uploadUrl: string, bytes: Buffer): Promise<any> {
+  const dispatcher = vkPhotoDispatcher();
   try {
     const blobBytes = new Uint8Array(bytes.byteLength);
     blobBytes.set(bytes);
     const form = new FormData();
     form.set('photo', new Blob([blobBytes], { type: 'image/jpeg' }), 'image.jpg');
-    const uploadResponse = await vkFetch(uploadUrl, {
-      method: 'POST', redirect: 'error',
-      body: form,
+    const init = {
+      method: 'POST', redirect: 'error' as const, body: form,
       signal: AbortSignal.timeout(VK_REQUEST_TIMEOUT_MS)
-    });
+    };
+    const uploadResponse = dispatcher
+      ? await fetch(new URL(uploadUrl), { ...init, dispatcher } as RequestInit)
+      : await vkFetch(uploadUrl, init);
     return await responseJson(uploadResponse, 'VK upload image');
   } catch (error) {
     throw preparationError(error, 'VK upload image — подготовительная фаза');
+  } finally {
+    await dispatcher?.close();
   }
 }
 
@@ -258,7 +264,7 @@ export async function checkVkPhotoUploadAccess(credentials: Record<string, unkno
   const server = await vkCall('photos.getWallUploadServer', {
     ...common, ...(destination.kind === 'COMMUNITY' ? { group_id: destination.id } : {})
   });
-  if (!server?.upload_url || (mini && !isVkPhotoServer(server.upload_url))) {
+  if (!server?.upload_url || ((mini || process.env.PUBLIKATOR_SEARCH_GATEWAY?.trim()) && !isVkPhotoServer(server.upload_url))) {
     throw new Error('VK photos.getWallUploadServer: нет подтверждённого адреса загрузки фото.');
   }
   return { userId };
@@ -314,7 +320,7 @@ async function prepareImageAttachments(
     const server = await vkCall('photos.getWallUploadServer', destination.kind === 'COMMUNITY'
       ? { ...common, group_id: destination.id }
       : { ...common });
-    if (!server?.upload_url || (input.credentials.vkMiniGrant && !isVkPhotoServer(server.upload_url))) {
+    if (!server?.upload_url || ((input.credentials.vkMiniGrant || process.env.PUBLIKATOR_SEARCH_GATEWAY?.trim()) && !isVkPhotoServer(server.upload_url))) {
       throw new PlatformError('VK: photos.getWallUploadServer не вернул upload_url', {
         retryable: false,
         outcomeUnknown: false
@@ -324,7 +330,7 @@ async function prepareImageAttachments(
     const bytes = await readPublicationMedia(mediaAbsolutePath(media));
     const uploaded = await uploadWallImage(String(server.upload_url), bytes);
     if (uploaded?.server === undefined || uploaded?.photo === undefined || uploaded?.hash === undefined) {
-      throw new PlatformError(`VK upload image: неожиданный ответ ${JSON.stringify(uploaded)}`, {
+      throw new PlatformError('VK upload image: нет подтверждения загрузки фотографии', {
         retryable: false,
         outcomeUnknown: false
       });
