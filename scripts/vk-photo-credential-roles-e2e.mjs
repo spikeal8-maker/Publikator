@@ -73,6 +73,13 @@ globalThis.fetch = async (input, init = {}) => {
     assert.equal(params.get('group_id'), '67890');
     return Response.json({ response: [{ id: 321, owner_id: -67890 }] });
   }
+  if (method === 'wall.getById') {
+    assert.equal(token, secondary);
+    assert.equal(params.get('posts'), '-67890_987');
+    return Response.json({response:{items:[{owner_id:-67890, id:987, attachments:[
+      {type:'photo', photo:{owner_id:-67890, id:321}}
+    ]}]}});
+  }
   if (method === 'wall.post') {
     assert.equal(token, primary, 'wall credential must never be the upload credential');
     assert.equal(params.get('owner_id'), '-67890');

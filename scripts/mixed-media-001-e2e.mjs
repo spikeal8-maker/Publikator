@@ -52,6 +52,13 @@ globalThis.fetch=async(input,init={})=>{
   if(method==='photos.getWallUploadServer')return json({response:{upload_url:'https://upload.vk.test/photo'}});
   if(method==='photos.saveWallPhoto')return json({response:[{owner_id:-77,id:++photoSerial}]});
   if(method==='video.save'){assert.equal(token,'user-video-secret');assert.equal(body.wallpost,'0');return json({response:{upload_url:'https://upload.vk.test/video',owner_id:-77,video_id:88}});}
+  if(method==='wall.getById'){
+   assert.equal(token,'user-video-secret');assert.equal(body.posts,'-77_222');
+   return json({response:{items:[{id:222,owner_id:-77,attachments:[
+    {type:'photo',photo:{owner_id:-77,id:photoSerial-1}}, {type:'video',video:{owner_id:-77,id:88}},
+    {type:'photo',photo:{owner_id:-77,id:photoSerial}}
+   ]}]}});
+  }
   if(method==='wall.post'){assert.equal(token,'group-secret');assert.match(body.attachments,/^photo-77_\d+,video-77_88,photo-77_\d+$/);counts.vk++;captions.vk=body.message;return json({response:{post_id:222}});}
  }
  if(url.hostname==='upload.vk.test')return url.pathname==='/photo'?json({server:1,photo:'fixture',hash:'fixture'}):json({video_id:88,size:12000});

@@ -1,3 +1,4 @@
+import { verifyVkWallPhotos, photoReference } from './vk-wall-receipt.js';
 import { assertVkStory, publishVkStoryUnit } from './vk-story.js';
 import { miniClientId, miniPhotoExpired, vkMiniErrors, VkMiniError, type VkMiniGrant } from './vk-mini.js';
 import fs from 'node:fs/promises';
@@ -21,6 +22,7 @@ export type VkDestination = {
 
 type VkCallOptions = {
   publicPost?: boolean;
+  readTimeoutMs?: number;
 };
 
 function normalizePositiveVkId(value: unknown, kind: 'user' | 'community'): string {
@@ -109,8 +111,8 @@ export async function vkCall(method: string, params: Record<string, string>, opt
     const body = new URLSearchParams(params);
     const response = await vkFetch(`https://api.vk.com/method/${method}`, {
       method: 'POST',
-      body,
-      signal: AbortSignal.timeout(VK_REQUEST_TIMEOUT_MS)
+      body, redirect: 'error',
+      signal: AbortSignal.timeout(options.readTimeoutMs ?? VK_REQUEST_TIMEOUT_MS)
     });
     const payload = await responseJson(response, `VK ${method}`);
     if (payload.error) {
@@ -335,14 +337,7 @@ async function prepareImageAttachments(
       photo: String(uploaded.photo),
       hash: String(uploaded.hash)
     });
-    const photo = saved?.[0];
-    if (!photo?.id || photo.owner_id === undefined) {
-      throw new PlatformError(`VK: photos.saveWallPhoto вернул неожиданный ответ: ${JSON.stringify(saved)}`, {
-        retryable: false,
-        outcomeUnknown: false
-      });
-    }
-    attachments.push(`photo${photo.owner_id}_${photo.id}`);
+    attachments.push(photoReference(Array.isArray(saved) && saved.length === 1 ? saved[0] : null));
   }
   return attachments;
 }
@@ -473,6 +468,9 @@ export const vkPublisher: SocialPublisher = {
       guid: `${input.postId}:${destination.ownerId}`
     }, { publicPost: true });
     const postId = posted?.post_id;
+    // The user who uploaded the photos can read the wall. The group key is for wall.post.
+    await verifyVkWallPhotos(destination.ownerId, postId, attachments, posts =>
+      vkCall('wall.getById', { ...imageCommon, posts, extended: '0' }, { readTimeoutMs: 5000 }));
     if (!postId) {
       throw new PlatformError(`VK: wall.post не вернул post_id: ${JSON.stringify(posted)}`, {
         retryable: false,

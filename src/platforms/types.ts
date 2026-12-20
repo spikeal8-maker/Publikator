@@ -44,6 +44,13 @@ export class PlatformError extends Error {
   }
 }
 
+/** A remote ID exists but the requested content could not be verified. Never retry the write. */
+export class UnverifiedPublication extends PlatformError {
+  constructor(message: string, readonly externalId: string, readonly externalUrl: string) {
+    super(message, { outcomeUnknown: true, retryable: false });
+  }
+}
+
 export function requireString(obj: Record<string, unknown>, key: string): string {
   const value = obj[key];
   if (typeof value !== 'string' || !value.trim()) throw new Error(`Не заполнено поле ${key}`);
