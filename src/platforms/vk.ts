@@ -376,6 +376,7 @@ export const vkPublisher: SocialPublisher = {
   publishUnit(input, index) { return publishVkStoryUnit(input, index, vkCall); },
   validate(input) {
     if (input.publicationKind === 'STORY') {
+      if (input.contentFormat !== 'STORY_SEQUENCE') throw new PlatformError('VK: формат поста используется только в ленте. Выберите «История VK».');
       assertVkStory(input);
       return;
     }

@@ -73,6 +73,7 @@ export function createComposerRecovery(identity) {
       scheduledAtLocal: String(draft.scheduledAtLocal || '').slice(0, 32),
       scheduleTimezone: String(draft.scheduleTimezone || '').slice(0, 90),
       ambiguousOffset: ['earlier', 'later'].includes(draft.ambiguousOffset) ? draft.ambiguousOffset : '',
+      ...(draft.story === true ? { story: true } : {}),
       accountIds: safeAccountIds,
       variants: safeVariants,
       photoCount: Math.max(0, Math.min(100, Number(draft.photoCount) || 0)),

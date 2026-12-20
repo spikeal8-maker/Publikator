@@ -35,7 +35,9 @@ export function mountSocialPreview(host,initial=[]){
   slide=Math.min(slide,Math.max(0,media.length-1));
   const group=document.createElement('div');group.className='sp-media';
   const video=media.some(item=>item.mimeType?.startsWith('video/'));
-  const gallery=(platform==='instagram'||video)&&media.length>1;
+  const story = selected?.publicationKind === 'STORY';
+  host.classList.toggle('sp-photo-story', story);
+  const gallery=(story||platform==='instagram'||video)&&media.length>1;
   const shown=gallery?[media[slide]]:media.slice(0,5);
   group.dataset.count=String(shown.length);
   for(const [index,item] of shown.entries()){
