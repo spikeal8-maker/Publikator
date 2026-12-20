@@ -476,6 +476,47 @@ function renderSocialConnectForm(platform) {
   host.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+async function offerVkPhotoHelp(banner, outcome) {
+  const issues = {
+    VK_ID_PHOTOS_SCOPE: 'У пользовательского ключа отсутствует право photos по результату account.getAppPermissions. До запроса сервера загрузки дело не дошло.',
+    VK_ID_API_PROFILE: 'После входа VK API возвращает ошибку 1051 при проверке доступа для этого типа профиля.',
+    VK_ID_PERMISSIONS: 'Не удалось проверить права пользователя через account.getAppPermissions.',
+    VK_ID_GROUP_ACCESS: 'Не удаётся проверить сообщество через groups.getById.',
+    VK_ID_UPLOAD_DENIED: 'VK отклонил вызов photos.getWallUploadServer для выбранной стены.',
+    VK_ID_PHOTOS: 'Приложение не смогло подтвердить загрузку фотографии на выбранную стену.',
+    VK_ID_WALL: 'Приложение не получило право wall.'
+  };
+  if (!Object.hasOwn(issues, outcome.diagnosticCode)) return;
+  let appId = '';
+  try {
+    const settings = await operatorApi('/api/vk/id/config');
+    appId = settings.clientId || localStorage.getItem('publikator.vkId.client') || '';
+  } catch { /* The help text does not require an app ID. */ }
+  const app = /^[1-9]\d{0,14}$/.test(appId) ? ' №' + appId : '';
+  const text = 'Здравствуйте! В своём веб-приложении VK ID' + app + ' на ' + location.origin +
+    ' мы подключаем публикацию новых фотографий с текстом на собственной стене или на стене управляемого сообщества. ' +
+    issues[outcome.diagnosticCode] +
+    ' Подскажите, как для этого приложения получить пользовательские права на фото и доступ к photos.getWallUploadServer, photos.saveWallPhoto и wall.post? Если требуется отдельный допуск, куда направить заявку?';
+  const details = document.createElement('details');
+  details.innerHTML = '<summary>Что делать дальше</summary><p>Покажите этот текст поддержке VK. «Фото профиля» в настройках входа относится к аватару. Для публикации нужен доступ к фото на стене.</p>' +
+    '<textarea class="full" rows="6" aria-label="Текст обращения в VK" readonly></textarea>' +
+    '<button type="button" class="secondary">Скопировать обращение</button><span role="status"></span>';
+  const field = details.querySelector('textarea');
+  field.value = text;
+  details.querySelector('button').onclick = async () => {
+    const status = details.querySelector('[role=status]');
+    try {
+      await navigator.clipboard.writeText(text);
+      status.textContent = ' Текст скопирован.';
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = ' Скопируйте выделенный текст.';
+    }
+  };
+  banner.append(details);
+}
+
 async function renderSocialsPage() {
   operatorTitle.textContent = 'Соцсети';
   operatorView.innerHTML = '<div class="muted">Загрузка подключений…</div>';
@@ -501,6 +542,7 @@ async function renderSocialsPage() {
       try {
         const outcome = await operatorApi(`/api/vk/oauth/result?ticket=${encodeURIComponent(oauthTicket)}`);
         banner.innerHTML = `<div class="operator-result ${outcome.ok ? 'ok' : 'error'}">${operatorEsc(outcome.message)}</div>`;
+        if (!outcome.ok) await offerVkPhotoHelp(banner, outcome);
       } catch (error) {
         banner.innerHTML = `<div class="operator-result error">${operatorEsc(error instanceof Error ? error.message : String(error))}</div>`;
       }
