@@ -763,6 +763,7 @@ export async function attachVkOauthUploader(input: {
       if (failed?.method === 'account.getAppPermissions') {
         throw new VkMiniError(failed.machineCode === 'VK_1051' ? 'VK_MINI_PERMISSIONS_1051' : 'VK_MINI_PERMISSIONS');
       }
+      if (failed?.machineCode === 'VK_MINI_OWNER') throw new VkMiniError('VK_MINI_OWNER');
       if (failed?.method === 'users.get') throw new VkMiniError('VK_MINI_USER');
       throw new VkMiniError('VK_MINI_UPLOAD');
     }

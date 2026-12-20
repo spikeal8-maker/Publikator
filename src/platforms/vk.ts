@@ -1,5 +1,6 @@
+import { verifyVkWallPhotos, photoReference } from './vk-wall-receipt.js';
 import { assertVkStory, publishVkStoryUnit } from './vk-story.js';
-import { miniPhotoExpired, vkMiniErrors } from './vk-mini.js';
+import { miniClientId, miniPhotoExpired, vkMiniErrors, VkMiniError, type VkMiniGrant } from './vk-mini.js';
 import fs from 'node:fs/promises';
 import { mediaAbsolutePath } from '../media.js';
 import type { MediaRow } from '../media.js';
@@ -7,6 +8,7 @@ import type { PublishInput, PublishResult, SocialPublisher } from './types.js';
 import { PlatformError, requireString, responseJson } from './types.js';
 import { compileLiteralPlainText } from '../platform-text.js';
 import { vkFetch } from './vk-transport.js';
+import { vkPhotoDispatcher } from './vk-photo-gateway.js';
 
 const VK_RETRYABLE_CODES = new Set([1, 6, 9, 10, 29]);
 const VK_REQUEST_TIMEOUT_MS = 30_000;
@@ -21,6 +23,7 @@ export type VkDestination = {
 
 type VkCallOptions = {
   publicPost?: boolean;
+  readTimeoutMs?: number;
 };
 
 function normalizePositiveVkId(value: unknown, kind: 'user' | 'community'): string {
@@ -109,8 +112,8 @@ export async function vkCall(method: string, params: Record<string, string>, opt
     const body = new URLSearchParams(params);
     const response = await vkFetch(`https://api.vk.com/method/${method}`, {
       method: 'POST',
-      body,
-      signal: AbortSignal.timeout(VK_REQUEST_TIMEOUT_MS)
+      body, redirect: 'error',
+      signal: AbortSignal.timeout(options.readTimeoutMs ?? VK_REQUEST_TIMEOUT_MS)
     });
     const payload = await responseJson(response, `VK ${method}`);
     if (payload.error) {
@@ -139,20 +142,34 @@ async function readPublicationMedia(mediaPath: string, label = 'изображе
   }
 }
 
+function isVkPhotoServer(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && !u.port && !u.username && !u.password && !u.hash &&
+      u.pathname !== '/' && /^(?:[a-z0-9-]+\.)+vk\.(?:com|ru)$/.test(u.hostname);
+  } catch { return false; }
+}
+
 async function uploadWallImage(uploadUrl: string, bytes: Buffer): Promise<any> {
+  const dispatcher = vkPhotoDispatcher();
   try {
     const blobBytes = new Uint8Array(bytes.byteLength);
     blobBytes.set(bytes);
     const form = new FormData();
     form.set('photo', new Blob([blobBytes], { type: 'image/jpeg' }), 'image.jpg');
-    const uploadResponse = await vkFetch(uploadUrl, {
-      method: 'POST',
-      body: form,
+    const init = {
+      method: 'POST', redirect: 'error' as const, body: form,
       signal: AbortSignal.timeout(VK_REQUEST_TIMEOUT_MS)
-    });
+    };
+    const uploadResponse = dispatcher
+      ? await fetch(new URL(uploadUrl), { ...init, dispatcher } as RequestInit)
+      : await vkFetch(uploadUrl, init);
     return await responseJson(uploadResponse, 'VK upload image');
   } catch (error) {
     throw preparationError(error, 'VK upload image — подготовительная фаза');
+  } finally {
+    await dispatcher?.close();
   }
 }
 
@@ -220,24 +237,36 @@ export async function checkVkCommunityTextAccess(credentials: Record<string, unk
 }
 
 export async function checkVkPhotoUploadAccess(credentials: Record<string, unknown>): Promise<{ userId: string }> {
-  const mini = credentials.vkMiniGrant;
+  const mini = credentials.vkMiniGrant as VkMiniGrant | undefined;
   if (mini && miniPhotoExpired(mini)) throw new Error(vkMiniErrors.VK_MINI_EXPIRED);
   const destination = resolveVkDestination(credentials);
   const common = {
     access_token: requireString(credentials, 'uploadAccessToken'),
     v: typeof credentials.apiVersion === 'string' && credentials.apiVersion.trim() ? credentials.apiVersion.trim() : '5.199'
   };
-  // users.get alone is not proof of USER credential eligibility.
-  const mask = await vkCall('account.getAppPermissions', common);
-  if (typeof mask !== 'number' || !Number.isSafeInteger(mask) || mask < 0 || (mini && !(mask & 4))) {
-    throw new Error('VK account.getAppPermissions: ключ загрузки не подтвердил доступ к фото.');
+  // Only the server-side OAuth exchange can attach a Mini App grant. VK may
+  // decline the generic mask for that profile even when the photo API works.
+  if (mini) {
+    if (destination.kind !== 'COMMUNITY' || !mini.clientId || mini.clientId !== miniClientId() ||
+        !mini.userId || common.access_token === credentials.accessToken) throw new VkMiniError('VK_MINI_OWNER');
+  } else {
+    const mask = await vkCall('account.getAppPermissions', common);
+    if (typeof mask !== 'number' || !Number.isSafeInteger(mask) || mask < 0) {
+      throw new Error('VK account.getAppPermissions: ключ загрузки не подтвердил доступ к фото.');
+    }
   }
   const users = await vkCall('users.get', { ...common, fields: 'screen_name' });
-  const userId = normalizeVkUserId(Array.isArray(users) ? users[0]?.id : undefined);
+  if (!Array.isArray(users) || users.length !== 1 || !users[0]?.id) {
+    throw new Error('VK users.get: не удалось подтвердить владельца ключа загрузки.');
+  }
+  const userId = normalizeVkUserId(users[0].id);
+  if (mini && userId !== mini.userId) throw new VkMiniError('VK_MINI_OWNER');
   const server = await vkCall('photos.getWallUploadServer', {
     ...common, ...(destination.kind === 'COMMUNITY' ? { group_id: destination.id } : {})
   });
-  if (!server?.upload_url) throw new Error('VK: пользовательский ключ не получил URL загрузки фото');
+  if (!server?.upload_url || ((mini || process.env.PUBLIKATOR_SEARCH_GATEWAY?.trim()) && !isVkPhotoServer(server.upload_url))) {
+    throw new Error('VK photos.getWallUploadServer: нет подтверждённого адреса загрузки фото.');
+  }
   return { userId };
 }
 
@@ -291,7 +320,7 @@ async function prepareImageAttachments(
     const server = await vkCall('photos.getWallUploadServer', destination.kind === 'COMMUNITY'
       ? { ...common, group_id: destination.id }
       : { ...common });
-    if (!server?.upload_url) {
+    if (!server?.upload_url || ((input.credentials.vkMiniGrant || process.env.PUBLIKATOR_SEARCH_GATEWAY?.trim()) && !isVkPhotoServer(server.upload_url))) {
       throw new PlatformError('VK: photos.getWallUploadServer не вернул upload_url', {
         retryable: false,
         outcomeUnknown: false
@@ -301,7 +330,7 @@ async function prepareImageAttachments(
     const bytes = await readPublicationMedia(mediaAbsolutePath(media));
     const uploaded = await uploadWallImage(String(server.upload_url), bytes);
     if (uploaded?.server === undefined || uploaded?.photo === undefined || uploaded?.hash === undefined) {
-      throw new PlatformError(`VK upload image: неожиданный ответ ${JSON.stringify(uploaded)}`, {
+      throw new PlatformError('VK upload image: нет подтверждения загрузки фотографии', {
         retryable: false,
         outcomeUnknown: false
       });
@@ -314,14 +343,7 @@ async function prepareImageAttachments(
       photo: String(uploaded.photo),
       hash: String(uploaded.hash)
     });
-    const photo = saved?.[0];
-    if (!photo?.id || photo.owner_id === undefined) {
-      throw new PlatformError(`VK: photos.saveWallPhoto вернул неожиданный ответ: ${JSON.stringify(saved)}`, {
-        retryable: false,
-        outcomeUnknown: false
-      });
-    }
-    attachments.push(`photo${photo.owner_id}_${photo.id}`);
+    attachments.push(photoReference(Array.isArray(saved) && saved.length === 1 ? saved[0] : null));
   }
   return attachments;
 }
@@ -452,6 +474,9 @@ export const vkPublisher: SocialPublisher = {
       guid: `${input.postId}:${destination.ownerId}`
     }, { publicPost: true });
     const postId = posted?.post_id;
+    // The user who uploaded the photos can read the wall. The group key is for wall.post.
+    await verifyVkWallPhotos(destination.ownerId, postId, attachments, posts =>
+      vkCall('wall.getById', { ...imageCommon, posts, extended: '0' }, { readTimeoutMs: 5000 }));
     if (!postId) {
       throw new PlatformError(`VK: wall.post не вернул post_id: ${JSON.stringify(posted)}`, {
         retryable: false,

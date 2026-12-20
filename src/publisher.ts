@@ -6,7 +6,7 @@ import type { ContentFormat, PublicationKind } from './domain/content-domain.js'
 import { mediaPublicUrl } from './media.js';
 import { CapabilityValidationError, assertPlatformCapability, platformRequiresPublicHttpsMedia } from './platforms/capabilities.js';
 import { getPublisher } from './platforms/index.js';
-import { PlatformError, type PublishInput } from './platforms/types.js';
+import { PlatformError, UnverifiedPublication, type PublishInput } from './platforms/types.js';
 import {
   compilePlatformText,
   resolveTargetRichText,
@@ -47,6 +47,8 @@ type PublishTargetRow = {
 };
 
 type RecoveryTargetRow = {
+  external_id: string | null;
+  external_url: string | null;
   id: string;
   post_id: string;
   account_id: string;
@@ -90,7 +92,7 @@ function formatPreflightIssues(issues: PreflightIssue[]): string {
 }
 
 function recoveryTarget(targetId: string): RecoveryTargetRow {
-  const row = db.prepare(`SELECT pt.id,pt.post_id,pt.account_id,pt.state,pt.enabled,pt.last_error,
+  const row = db.prepare(`SELECT pt.id,pt.post_id,pt.account_id,pt.state,pt.enabled,pt.last_error,pt.external_id,pt.external_url,
       a.platform,a.name AS account_name,a.enabled AS account_enabled
     FROM post_targets pt
     JOIN social_accounts a ON a.id=pt.account_id
@@ -476,8 +478,14 @@ async function publishTargetInternal(targetId: string, forcedRevisionId?: string
     const storedMessage = state === 'RECOVERY_NEEDED'
       ? `${message} Результат внешнего POST может быть неопределён; автоматический повтор отключён во избежание дубля.`
       : message;
-    db.prepare("UPDATE post_targets SET state=?, next_attempt_at=?, last_error=?, updated_at=? WHERE id=? AND state='PUBLISHING'")
-      .run(state, next, storedMessage, nowIso(), targetId);
+    if (error instanceof UnverifiedPublication) {
+      db.prepare(`UPDATE post_targets SET state='RECOVERY_NEEDED', next_attempt_at=NULL, last_error=?,
+        external_id=?, external_url=?, updated_at=? WHERE id=? AND state='PUBLISHING'`)
+        .run(storedMessage, error.externalId, error.externalUrl, nowIso(), targetId);
+    } else {
+      db.prepare("UPDATE post_targets SET state=?, next_attempt_at=?, last_error=?, updated_at=? WHERE id=? AND state='PUBLISHING'")
+        .run(state, next, storedMessage, nowIso(), targetId);
+    }
     event({
       postId: target.post_id,
       accountId: target.account_id,
@@ -531,8 +539,9 @@ export function confirmRecoveryPublished(targetId: string, externalId?: string |
   assertTargetLevelRecoveryAllowed(targetId);
   const target = recoveryTarget(targetId);
   if (target.state !== 'RECOVERY_NEEDED') throw new Error(`Ручное подтверждение недоступно для состояния ${target.state}`);
-  const cleanExternalId = externalId?.trim() || null;
-  const cleanExternalUrl = validExternalUrl(externalUrl);
+  const cleanExternalId = externalId?.trim() || target.external_id;
+  const cleanExternalUrl = validExternalUrl(externalUrl) ||
+    (cleanExternalId === target.external_id ? target.external_url : null);
   const previousError = target.last_error;
   const now = nowIso();
   const updated = db.prepare(`UPDATE post_targets SET state='PUBLISHED',external_id=?,external_url=?,published_at=?,next_attempt_at=NULL,last_error=NULL,updated_at=?
@@ -556,7 +565,7 @@ export function confirmRecoveryNotPublished(targetId: string): { postId: string 
   if (target.state !== 'RECOVERY_NEEDED') throw new Error(`Ручное подтверждение недоступно для состояния ${target.state}`);
   const previousError = target.last_error;
   const message = 'Ручная проверка: публикация на внешней площадке не найдена. Обычный ручной повтор снова разрешён.';
-  const updated = db.prepare("UPDATE post_targets SET state='FAILED',next_attempt_at=NULL,last_error=?,updated_at=? WHERE id=? AND state='RECOVERY_NEEDED'")
+  const updated = db.prepare("UPDATE post_targets SET state='FAILED',next_attempt_at=NULL,external_id=NULL,external_url=NULL,last_error=?,updated_at=? WHERE id=? AND state='RECOVERY_NEEDED'")
     .run(message, nowIso(), targetId);
   if (updated.changes !== 1) throw new Error('Состояние recovery уже изменено другим запросом');
   event({

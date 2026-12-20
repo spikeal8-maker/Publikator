@@ -214,6 +214,13 @@ try {
       },
       response: { response: { post_id: 9001 } }
     });
+    steps.push({
+      apiMethod: 'wall.getById',
+      check: call => assert.equal(call.body.posts, '-12345_9001'),
+      response: { response: { items: [{ id: 9001, owner_id: -12345, attachments: [
+        { type: 'photo', photo: { owner_id: -12345, id: 777 } }
+      ] }] } }
+    });
     const calls = mockFetch(steps);
     const result = await vkPublisher.publish({
       ...baseInput,
@@ -223,7 +230,7 @@ try {
     assert.equal(result.externalId, '9001');
     assert.equal(result.externalUrl, 'https://vk.com/wall-12345_9001');
     assert.equal(steps.length, 0);
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 5);
   }
 
   // 2. Image upload-server network error is pre-publication and safe to retry.
@@ -472,13 +479,20 @@ try {
           assert.equal(call.body.guid, 'post-vk-test:54321');
         },
         response: { response: { post_id: 9003 } }
+      },
+      {
+        apiMethod: 'wall.getById',
+        check: call => assert.equal(call.body.posts, '54321_9003'),
+        response: { response: [{ id: 9003, owner_id: 54321, attachments: [
+          { type: 'photo', photo: { owner_id: 54321, id: 778 } }
+        ] }] }
       }
     ];
     const calls = mockFetch(steps);
     const result = await vkPublisher.publish(personalInput);
     assert.equal(result.externalId, '9003');
     assert.equal(result.externalUrl, 'https://vk.com/wall54321_9003');
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 5);
     assert.equal(steps.length, 0);
   }
 

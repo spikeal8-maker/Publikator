@@ -74,6 +74,9 @@ jobs:
           set -euo pipefail
           find public -maxdepth 1 -type f -name '*.js' -print0 | sort -z | xargs -0 -n1 node --check
 
+      - name: VK-WALL-VERIFIED-254 user upload grant, attachment verification and no duplicate writes
+        run: node scripts/vk-wall-verified-photo-e2e.mjs
+
       - name: VK-STORY-COMMUNITY-001 photo story ownership, immutable frames and partial recovery
         run: node scripts/vk-story-community-e2e.mjs
 
