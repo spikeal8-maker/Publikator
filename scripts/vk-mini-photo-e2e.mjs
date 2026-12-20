@@ -23,7 +23,7 @@ const primary = 'test-group-holder';
 const upload = 'test-photo-holder';
 const secret = 'test-mini-private';
 const code = 'single-test-opaque-code';
-let browser, fault, exchanges = 0, writes = 0, uploadChecks = 0;
+let browser, fault, exchanges = 0, writes = 0, uploadChecks = 0, genericChecks = 0;
 const blank = 'https://oauth.vk.com/blank.html';
 const leaks = [primary, upload, secret, code, 'provider-reflection'];
 const safe = value => {
@@ -52,13 +52,13 @@ globalThis.fetch = async (input, init = {}) => {
   switch (url.pathname.split('/').pop()) {
     case 'groups.getTokenPermissions': assert.equal(token,primary); return ok({permissions:[{name:'wall'}]});
     case 'groups.getById': assert.equal(token,primary); return ok({groups:[{id:12345, name:'Group'}]});
-    case 'account.getAppPermissions': assert.equal(token,upload); return fault === 'profile' ? apiError(1051) : ok(fault === 'scope' ? 0 : 4);
-    case 'users.get': assert.equal(token,upload); return ok([{id:42}]);
+    case 'account.getAppPermissions': genericChecks++; return apiError(1051);
+    case 'users.get': assert.equal(token,upload); return fault==='user' ? apiError(1051) : ok([{id:42}]);
     case 'photos.getWallUploadServer':
       uploadChecks++;
       assert.equal(body.get('group_id'),'12345');
       assert.equal(token,upload);
-      return fault === 'denied' ? apiError(15) : ok({upload_url:'https://pu.vk.com/test'});
+      return fault === 'denied' ? apiError(15) : ok({upload_url:fault==='host' ? 'https://pu.vk.com.invalid/test' : 'https://pu.vk.com/test'});
     default: writes++; throw new Error('unexpected VK operation');
   }
 };
@@ -118,7 +118,7 @@ try {
   Date.now = clock;
   for (const [mode, diagnostic] of [
     ['invalid','VK_MINI_CLIENT'],['network','VK_MINI_NETWORK'],['short','VK_MINI_EXCHANGE'],
-    ['profile','VK_MINI_PERMISSIONS_1051'],['scope','VK_MINI_PERMISSIONS'],
+    ['user','VK_MINI_USER'],['host','VK_MINI_UPLOAD'],
     ['wrong','VK_MINI_OWNER'],['denied','VK_MINI_UPLOAD']
   ]) {
     fault = mode;
@@ -186,6 +186,7 @@ try {
   await assert.rejects(checkVkPhotoUploadAccess(pair),/истёк/);
   assert.equal(uploadChecks,count);
   Date.now = clock;
+  assert.equal(genericChecks,0,'Mini App access is proved by the actual upload server and bound user');
   assert.equal(writes,0);
   console.log('VK-MINI-PHOTO-001 PASS. Photo-only OAuth, safety gates, browser attachment, expiry, zero writes.');
 } finally {

@@ -227,7 +227,7 @@ export async function inspectVkToken(credentials: Record<string, unknown>): Prom
           const checked = await checkVkPhotoUploadAccess({ ...credentials, groupId, destinationKind: 'COMMUNITY' });
           uploadUserId = checked.userId;
           photoPublishReady = names.includes('wall');
-          methods.push(vkMethodConfirmed('account.getAppPermissions', 'Пользовательский ключ загрузки подтвердил тип USER.'));
+          if (!credentials.vkMiniGrant) methods.push(vkMethodConfirmed('account.getAppPermissions', 'Пользовательский ключ загрузки подтвердил тип USER.'));
           methods.push(vkMethodConfirmed('users.get', `Владелец ключа загрузки: id${checked.userId}.`));
           methods.push(vkMethodConfirmed('photos.getWallUploadServer', 'Пользовательский ключ загрузки получил URL для выбранного сообщества; фото не отправлялось.'));
         } catch (error) {
