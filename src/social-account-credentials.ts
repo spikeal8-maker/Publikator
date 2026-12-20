@@ -796,7 +796,7 @@ export async function saveVkIdAccess(input: VkIdWrite): Promise<{ credentials: R
     ? { ...stored, uploadAccessToken: accessToken }
     : { accessToken, apiVersion: '5.199', destinationKind: wall.destinationKind,
         ...(community ? { groupId: destId } : { userId: destId }) });
-  const inspected = redactInspectionSecrets(await credentialInspector('vk', raw), raw);
+  const inspected = redactInspectionSecrets(await credentialInspector('vk', raw), { ...raw, vkIdGrant: grant });
   const profile = profileInput('vk', inspected);
   const built = buildCapabilityProfile(profile);
   const checked = verifiedPublisherCredentials('vk', raw, inspected, built);
