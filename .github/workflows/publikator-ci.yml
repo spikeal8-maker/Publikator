@@ -229,7 +229,7 @@ jobs:
           node scripts/owner-mcp-chat-e2e.mjs
           node scripts/owner-mcp-publish-e2e.mjs
 
-      - name: AGENT-A2b3 exact owned draft listing and safe detail ACL
+      - name: AGENT-A2b3 and MCP-VK-01 owned drafts, VK selection and default target ACL
         run: node scripts/agent-a2b3-own-drafts-read-e2e.mjs
 
       - name: GOOGLE-SETUP-001 atomic shared service-account setup

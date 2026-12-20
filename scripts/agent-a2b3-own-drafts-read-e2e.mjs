@@ -267,6 +267,38 @@ try {
   assert.equal(restart.statusCode,200,restart.body);
   assert.equal(restart.json().bodyPlain,'Updated current body');
 
+  // MCP-VK-01: a Telegram project default must not become a VK recipient.
+  const addDefault=db.prepare('INSERT INTO project_default_targets(project_id,account_id,created_at) VALUES (?,?,?)');
+  addDefault.run(project,a1,nowIso());
+  const vk=await draft(project,[a2],'VK only','One wall',writer,'vk-only-create');
+  const recipients=()=>db.prepare('SELECT account_id,enabled FROM post_targets WHERE post_id=? ORDER BY enabled').all(vk);
+  const selection=[{account_id:a1,enabled:0},{account_id:a2,enabled:1}];
+  assert.deepEqual(recipients(),selection);
+  const vkUrl=listUrl+'/'+vk;
+  const vkRead=()=>read(vkUrl,authorization(reader));
+  assert.deepEqual((await vkRead()).json().targetAccountIds,[a2]);
+  const vkListed=(await read(listUrl,authorization(reader))).json().items.find(item=>item.postId===vk);
+  assert.deepEqual(vkListed.targetAccountIds,[a2]);
+  const vkEdit=(expectedContentVersion,key)=>mutate('PATCH',vkUrl,{
+    expectedContentVersion,bodyPlain:'New VK text '+expectedContentVersion
+  },{...authorization(writer),'idempotency-key':key});
+  for(const attempt of [1,2]){
+    const result=await vkEdit(1,'vk-only-edit');
+    assert.equal(result.statusCode,200,result.body);
+    assert.equal(result.json().contentVersion,2);
+    assert.deepEqual(result.json().targetAccountIds,[a2]);
+    assert.deepEqual(recipients(),selection,'selection changed on attempt '+attempt);
+  }
+  assert.equal((await vkRead()).json().bodyPlain,'New VK text 1');
+  db.prepare('UPDATE post_targets SET attempts=1 WHERE post_id=? AND enabled=0').run(vk);
+  assert.equal((await vkRead()).statusCode,404);
+  assert.equal((await vkEdit(2,'vk-dirty')).statusCode,409);
+  db.prepare('UPDATE post_targets SET attempts=0 WHERE post_id=? AND enabled=0').run(vk);
+  db.prepare('DELETE FROM project_default_targets WHERE project_id=? AND account_id=?').run(project,a1);
+  assert.equal((await vkRead()).statusCode,404);
+  assert.equal((await vkEdit(2,'vk-nondefault')).statusCode,409);
+  assert.deepEqual(recipients(),selection);
+
   // A new grant revokes old machine keys and removes drafts targeting
   // accounts outside the reduced exact allowlist.
   const changed=updateOwnerAgentGrant(agent.agentId,{

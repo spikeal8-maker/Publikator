@@ -1,3 +1,4 @@
+import { unusedProjectDefaultSql } from './agent-default-placeholder.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { db, id } from '../db.js';
@@ -88,7 +89,7 @@ const SAFE_DRAFT_WHERE = [
   'length(p.title) BETWEEN 1 AND 160',
   'length(p.body) BETWEEN 1 AND 20000',
   'EXISTS (SELECT 1 FROM json_each(?) permitted_project WHERE permitted_project.value=p.project_id)',
-  'EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id=p.id)',
+  'EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id=p.id AND t.enabled=1)',
   '(SELECT COUNT(*) FROM post_targets t WHERE t.post_id=p.id) <= 20',
   'NOT EXISTS (SELECT 1 FROM media m WHERE m.post_id=p.id)',
   'NOT EXISTS (SELECT 1 FROM content_media cm WHERE cm.post_id=p.id)',
@@ -98,7 +99,7 @@ const SAFE_DRAFT_WHERE = [
     'SELECT 1 FROM post_targets t',
     'LEFT JOIN social_accounts a ON a.id=t.account_id',
     'WHERE t.post_id=p.id AND (',
-    't.enabled<>1 OR a.id IS NULL OR a.enabled<>1',
+    `(t.enabled<>1 AND NOT ${unusedProjectDefaultSql}) OR a.id IS NULL OR a.enabled<>1`,
     "OR t.state<>'PENDING' OR t.attempts<>0",
     'OR t.next_attempt_at IS NOT NULL OR t.external_id IS NOT NULL',
     'OR t.external_url IS NOT NULL OR t.published_at IS NOT NULL',
@@ -143,7 +144,7 @@ function safeRowDto(row: PostRow, principal: VerifiedReader) {
   });
   const targets = db.prepare([
     'SELECT account_id FROM post_targets',
-    'WHERE post_id=? ORDER BY account_id'
+    'WHERE post_id=? AND enabled=1 ORDER BY account_id'
   ].join(' ')).all(row.id) as Array<{ account_id: string }>;
   if (targets.length < 1 || targets.length > 20) {
     throw new AgentRegistryError('RESOURCE_DENIED', 'Черновик недоступен.', 403);
