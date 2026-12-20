@@ -1,3 +1,4 @@
+import { unusedProjectDefaultSql } from './agent-default-placeholder.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { db, id, nowIso } from '../db.js';
@@ -39,7 +40,7 @@ type ReceiptResult = {
   // during replay; never add arbitrary fields to durable result_json.
   postId: string; contentVersion: number; status: 'DRAFT';
 };
-type Target = { account_id: string; enabled: number; active: number;
+type Target = { account_id: string; enabled: number; active: number; unused_default: number;
   override_text: string | null; rendition_id: string | null };
 
 function deny(code: string, status: number, message: string): never {
@@ -101,11 +102,12 @@ function readRevision(postId: string, version: number, format='TEXT_ONLY'): Cont
 }
 function getTargets(postId: string): Target[] {
   return db.prepare([
-    'SELECT pt.account_id,pt.enabled,sa.enabled AS active,pt.override_text,',
-    'tr.target_id AS rendition_id',
-    'FROM post_targets pt LEFT JOIN social_accounts sa ON sa.id=pt.account_id',
-    'LEFT JOIN target_renditions tr ON tr.target_id=pt.id',
-    'WHERE pt.post_id=? ORDER BY pt.account_id'
+    'SELECT t.account_id,t.enabled,sa.enabled AS active,t.override_text,',
+    `${unusedProjectDefaultSql} AS unused_default,tr.target_id AS rendition_id`,
+    'FROM post_targets t JOIN posts p ON p.id=t.post_id',
+    'LEFT JOIN social_accounts sa ON sa.id=t.account_id',
+    'LEFT JOIN target_renditions tr ON tr.target_id=t.id',
+    'WHERE t.post_id=? ORDER BY t.account_id'
   ].join(' ')).all(postId) as Target[];
 }
 
@@ -175,15 +177,16 @@ export function updateScopedAgentDraft(getPrincipal: () => VerifiedAgentIdentity
       || post.ready_revision_id !== null) {
       deny('POLICY_DENIED', 409, 'Этот черновик нельзя изменять через Agent API.');
     }
-    const targets = getTargets(postId);
-    if (!targets.length || targets.length > 20
-      || targets.some(t => t.enabled !== 1 || t.active !== 1
+    const allTargets = getTargets(postId);
+    const targets = allTargets.filter(t => t.enabled === 1);
+    if (!targets.length || allTargets.length > 20
+      || allTargets.some(t => (t.enabled !== 1 && (generated || t.unused_default !== 1)) || t.active !== 1
         || t.override_text !== null || t.rendition_id !== null)
       || (!generated && db.prepare('SELECT 1 FROM media WHERE post_id=?').get(postId))
       || (!generated && db.prepare('SELECT 1 FROM content_media WHERE post_id=?').get(postId))) {
       deny('POLICY_DENIED', 409, 'Черновик содержит неподдерживаемые ресурсы.');
     }
-    for (const target of targets) {
+    for (const target of allTargets) {
       assertEffectiveAgentGrant({
         agentId: principal.agentId, tokenVersion: principal.tokenVersion,
         grantVersion: principal.grantVersion, tokenScopes: principal.tokenScopes,
