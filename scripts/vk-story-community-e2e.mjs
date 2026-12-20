@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 process.env.DATA_DIR = dataDir;
 process.env.ADMIN_PASSWORD = 'cx3-010c-password';
 process.env.APP_MASTER_KEY = 'cx3-010c-master-key-value-longer-than-thirty-two-characters';
-process.env.PUBLIC_BASE_URL = 'https://publisher.example.test';
+process.env.PUBLIC_BASE_URL = 'http://127.0.0.1:18109';
 
 const { db, migrate, id, nowIso } = await import('../dist/db.js');
 const { encryptJson } = await import('../dist/crypto.js');
@@ -140,7 +140,8 @@ assert.deepEqual(units.map((unit) => unit.attempts), [1, 2, 1]);
   assert.equal(calls.some(c=>c.startsWith('photos.')),false);
   assert.equal(db.prepare('SELECT state FROM post_targets WHERE id=?').get(target.id).state, 'PUBLISHED');
 assert.equal(db.prepare('SELECT status FROM posts WHERE id=?').get(post.id).status, 'PUBLISHED');
-  await app.listen({host:'127.0.0.1',port:0});
+  mode='ok';
+  await app.listen({host:'127.0.0.1',port:18109});
   const {chromium}=await import('playwright-core');
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try {
@@ -151,13 +152,16 @@ assert.equal(db.prepare('SELECT status FROM posts WHERE id=?').get(post.id).stat
     await page.goto('http://127.0.0.1:'+app.server.address().port+'/calendar');
     await page.locator('#password').fill(process.env.ADMIN_PASSWORD);
     await page.locator('#login-form button[type="submit"]').click();
-    await page.locator('#quick-new-post').click();
+    await page.locator('#calendar-create-day').click();
+    assert.equal(await page.locator('#qc-mode').inputValue(),'AT');
+    assert.ok(await page.locator('#qc-datetime').inputValue());
     await page.locator('#qc-story').click();
     assert.equal(await page.locator('#qc-video-file').isDisabled(),true);
     assert.equal(await page.locator('#qc-text').isVisible(),false);
     await page.locator('input[name="qc-account"]').check();
     const frame=await sharp({create:{width:360,height:640,channels:3,background:'#174c65'}}).jpeg().toBuffer();
     await page.locator('#qc-files').setInputFiles({name:'test.jpg',mimeType:'image/jpeg',buffer:frame});
+    await page.locator('#qc-datetime').fill('2034-06-20T12:00');
     await page.locator('#qc-save').click();
     await page.waitForFunction(()=>document.querySelector('#qc-status')?.textContent.includes('Черновик сохранён'),null,{timeout:9000})
       .catch(async()=>assert.fail(await page.locator('#qc-status').innerText()));
