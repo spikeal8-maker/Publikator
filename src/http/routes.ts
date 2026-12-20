@@ -1,3 +1,4 @@
+import { miniPhotoExpired, vkMiniErrors, type VkMiniGrant } from '../platforms/vk-mini.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { config } from '../config.js';
 import { isOwnerAutomationRequest, ownerAutomationActorSource } from '../owner-automation.js';
@@ -68,6 +69,8 @@ function bodyObject(body: unknown): Record<string, any> {
 }
 
 function vkDestinationMetadata(credentialsEncrypted: string): {
+  mini_photo_expires_at?: number;
+  mini_photo_expired?: boolean;
   destination_kind?: 'PERSONAL' | 'COMMUNITY';
   destination_id?: string;
   credential_only?: boolean;
@@ -79,6 +82,8 @@ function vkDestinationMetadata(credentialsEncrypted: string): {
 } {
   try {
     const credentials = decryptJson<Record<string, unknown>>(credentialsEncrypted);
+    const mini = credentials.vkMiniGrant as VkMiniGrant | undefined;
+    const expired = !!mini && miniPhotoExpired(mini);
     const credentialOnly = credentials.authKind === 'COMMUNITY' || credentials.authKind === 'PENDING';
     const destinationKind = vkDestinationKind(credentials);
     if (credentials.authKind === 'PENDING') {
@@ -88,8 +93,9 @@ function vkDestinationMetadata(credentialsEncrypted: string): {
     return { destination_kind: destination.kind, destination_id: destination.id,
       ...(credentialOnly ? { credential_only: true, text_publish_ready: credentials.textPublishReady === true,
         video_publish_ready: credentials.videoPublishReady === true, video_setup_error: typeof credentials.videoSetupError === 'string' ? credentials.videoSetupError : undefined,
-        photo_key_present: Boolean(credentials.uploadAccessToken), photo_publish_ready: credentials.photoPublishReady === true,
-        photo_setup_error: typeof credentials.photoSetupError === 'string' ? credentials.photoSetupError : undefined } : {}) };
+        photo_key_present: Boolean(credentials.uploadAccessToken), photo_publish_ready: !expired && credentials.photoPublishReady === true,
+        ...(mini ? { mini_photo_expires_at: mini.expiresAt, mini_photo_expired: expired } : {}),
+        photo_setup_error: expired ? vkMiniErrors.VK_MINI_EXPIRED : typeof credentials.photoSetupError === 'string' ? credentials.photoSetupError : undefined } : {}) };
   } catch {
     return {};
   }

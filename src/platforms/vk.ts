@@ -1,3 +1,4 @@
+import { miniPhotoExpired, vkMiniErrors } from './vk-mini.js';
 import fs from 'node:fs/promises';
 import { mediaAbsolutePath } from '../media.js';
 import type { MediaRow } from '../media.js';
@@ -218,10 +219,8 @@ export async function checkVkCommunityTextAccess(credentials: Record<string, unk
 }
 
 export async function checkVkPhotoUploadAccess(credentials: Record<string, unknown>): Promise<{ userId: string }> {
-  const mini = credentials.vkMiniGrant as { expiresAt: number } | undefined;
-  if (mini && (!Number.isSafeInteger(mini.expiresAt) || mini.expiresAt <= Date.now() + 120000)) {
-    throw new Error('Срок доступа к фото истёк. Повторите подключение через мини-приложение.');
-  }
+  const mini = credentials.vkMiniGrant;
+  if (mini && miniPhotoExpired(mini)) throw new Error(vkMiniErrors.VK_MINI_EXPIRED);
   const destination = resolveVkDestination(credentials);
   const common = {
     access_token: requireString(credentials, 'uploadAccessToken'),

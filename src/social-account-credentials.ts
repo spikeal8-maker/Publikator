@@ -7,7 +7,7 @@ import {
 } from './platforms/credential-inspection.js';
 import { normalizeVkCommunityId, resolveVkDestination, vkCall, vkDestinationKind } from './platforms/vk.js';
 import { PlatformError } from './platforms/types.js';
-import { VkMiniError, type VkMiniGrant } from './platforms/vk-mini.js';
+import { VkMiniError, miniPhotoExpired, type VkMiniGrant } from './platforms/vk-mini.js';
 import { renewVkId, VkIdError, type VkIdGrant, type VkIdTokens } from './platforms/vk-id.js';
 import {
   buildCapabilityProfile,
@@ -695,6 +695,17 @@ export async function configureVkUploadCredential(input: {accountId: string; upl
 }
 
 
+/** Apply a clock gate without changing the fingerprint of the last real inspection.
+ * Only the service layer can see the encrypted secondary credential. */
+export function expiredMiniPhotos(view: CapabilityProfileView): boolean {
+  if (!view.semantic?.methods.some(m => m.machineCode === 'VK_MINI_UPLOAD_CONFIRMED')) return false;
+  try {
+    const row = accountRow(view.accountId);
+    return row.credential_version !== view.credentialVersion ||
+      miniPhotoExpired(decryptJson<Record<string, unknown>>(row.credentials_encrypted).vkMiniGrant);
+  } catch { return true; }
+}
+
 /** The mini-app can only provide photos for the selected, versioned GROUP. */
 export type VkMiniTarget = { accountId: string; groupId: string; expectedCredentialVersion: number };
 
@@ -747,7 +758,7 @@ export async function attachVkOauthUploader(input: {
       throw new VkMiniError('VK_MINI_UPLOAD');
     }
     if (checked.uploadUserId !== input.userId || input.miniGrant.userId !== input.userId) throw new VkMiniError('VK_MINI_OWNER');
-    if (input.miniGrant.expiresAt <= Date.now() + 120000) throw new VkMiniError('VK_MINI_EXPIRED');
+    if (miniPhotoExpired(input.miniGrant)) throw new VkMiniError('VK_MINI_EXPIRED');
   }
   if (checked.authKind !== 'COMMUNITY' || checked.groupId !== input.groupId ||
       !checked.textPublishReady || !checked.photoPublishReady || checked.uploadUserId !== input.userId ||

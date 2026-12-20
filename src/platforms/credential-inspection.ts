@@ -1013,7 +1013,7 @@ async function inspectVk(credentials: Record<string, unknown>): Promise<Credenti
         photoReason = `USER id${checked.userId} загрузит фото; GROUP отправит пост в своё сообщество.`;
         methods.push(method('account.getAppPermissions', 'CONFIRMED', 'Ключ загрузки подтвердил тип USER.', 'vk', 'UPLOAD_USER_CONFIRMED'));
         methods.push(method('users.get', 'CONFIRMED', `Владелец ключа загрузки: id${checked.userId}.`, 'vk', 'UPLOAD_IDENTITY_CONFIRMED'));
-        methods.push(method('photos.getWallUploadServer', 'CONFIRMED', 'Ключ загрузки получил URL выбранного сообщества; файл не отправлялся.', 'vk', 'UPLOAD_URL_CONFIRMED'));
+        methods.push(method('photos.getWallUploadServer', 'CONFIRMED', 'Ключ загрузки получил URL выбранного сообщества; файл не отправлялся.', 'vk', credentials.vkMiniGrant ? 'VK_MINI_UPLOAD_CONFIRMED' : 'UPLOAD_URL_CONFIRMED'));
       } catch (error) {
         photoReason = safeText(error instanceof Error ? error.message : error).split(credentials.uploadAccessToken).join('[REDACTED]');
         const methodName = /VK ([a-z]+\.[A-Za-z]+)/.exec(error instanceof Error ? error.message : '')?.[1] || 'photos.getWallUploadServer';

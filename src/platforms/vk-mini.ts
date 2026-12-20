@@ -27,6 +27,11 @@ export class VkMiniError extends Error {
 
 export type VkMiniGrant = { clientId: string; userId: string; expiresAt: number };
 
+export function miniPhotoExpired(grant: unknown, now = Date.now()): boolean {
+  const expiresAt = (grant as Partial<VkMiniGrant> | undefined)?.expiresAt;
+  return typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= now + 120000;
+}
+
 export function miniClientId(): string | null {
   const id = process.env.VK_MINI_APP_ID?.trim();
   return id && /^[1-9]\d{0,14}$/.test(id) && id !== process.env.VK_ID_CLIENT_ID?.trim() ? id : null;
