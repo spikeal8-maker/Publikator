@@ -241,7 +241,12 @@ function profileInput(
     runtimePrerequisites: inspection.runtimePrerequisiteEvidence,
     remediation: inspection.remediation,
     warnings: inspection.warnings,
-    adapterCapability: adapterCapability(platform)
+    adapterCapability: {
+      ...adapterCapability(platform),
+      // This adapter publishes photo stories only with the community's own credential.
+      ...(platform === 'vk' && (inspection.credential.providerType !== 'GROUP' || inspection.destination?.kind !== 'COMMUNITY')
+        ? { STORY: false } : {})
+    }
   };
 }
 

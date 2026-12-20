@@ -204,7 +204,11 @@ setSocialCredentialInspectorForTests(async (platform, credentials) => {
     return {
       ...base,
       platform: 'vk',
-      credential: { ...base.credential, providerType: 'GROUP' },
+      credential: { ...base.credential, providerType: 'GROUP', declaredPermissions: ['wall', 'stories'] },
+      publicationEvidence: {
+        ...base.publicationEvidence,
+        STORY: { state: 'CONFIRMED', requiredMethods: ['stories.getPhotoUploadServer', 'stories.save'] }
+      },
       destination: { ...base.destination, kind: 'COMMUNITY', id: String(credentials.groupId) },
       verifiedVkUploadUserId: paired ? '42' : null,
       verifiedVkVideoUploadUserId: paired ? '42' : null
@@ -532,6 +536,7 @@ try {
     tokenGroupId: '234601853',
     textPublishReady: true,
     photoPublishReady: true,
+    storyPublishReady: true,
     uploadUserId: '42',
     photoSetupError: null,
     videoPublishReady: true,
@@ -544,6 +549,7 @@ try {
   assert.equal(vkStored.photoPublishReady, true);
   assert.equal(vkStored.authKind, 'COMMUNITY', 'only server inspection may classify GROUP');
   assert.equal(vk.capabilityProfile.accessLevel, 'FULL');
+  assert.equal(vk.capabilityProfile.semantic.publicationReadiness.STORY.state, 'READY');
   assert.equal(vk.account.enabled, true);
 
   const serialized = JSON.stringify({
