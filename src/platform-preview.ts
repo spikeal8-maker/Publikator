@@ -1,5 +1,6 @@
 import { readCapabilityProfile } from './social-credential-capability.js';
 import { previewAccess } from './preview-access.js';
+import { expiredMiniPhotos } from './social-account-credentials.js';
 import { db, type Platform } from './db.js';
 import type { ContentFormat, PublicationKind } from './domain/content-domain.js';
 import { getTargetRendition, resolveTargetRendition, type CanonicalRendition } from './delivery-foundation.js';
@@ -188,7 +189,11 @@ export function platformPreviews(postId: string): PlatformPreview[] {
     const format = resolved.publicationKind === 'STORY' ? 'STORY' : resolved.publicationKind === 'SHORT' ? 'SHORT'
       : publishMedia.length > 1 ? 'CAROUSEL' : publishMedia.some(m => m.mime_type.startsWith('video/')) ? 'VIDEO'
       : publishMedia.length ? 'IMAGE' : 'TEXT';
-    const access = previewAccess(readCapabilityProfile(target.account_id), format);
+    const profile = readCapabilityProfile(target.account_id);
+    const access: ReturnType<typeof previewAccess> = (format === 'IMAGE' || format === 'CAROUSEL') && expiredMiniPhotos(profile)
+      ? { format, state: 'BLOCKED' as const, checkedAt: profile.checkedAt, code: 'VK_MINI_EXPIRED',
+          message: 'Срок доступа к фото истёк. Подключите мини-приложение VK заново в разделе «Соцсети».' }
+      : previewAccess(profile, format);
     if (target.enabled && ['BLOCKED','SETUP_REQUIRED'].includes(access.state)) {
       issues.push({severity:'error', code:access.code, message:access.message});
     }

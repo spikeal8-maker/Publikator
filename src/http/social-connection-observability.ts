@@ -1,4 +1,5 @@
 import { vkIdErrors } from '../platforms/vk-id.js';
+import { vkMiniErrors } from '../platforms/vk-mini.js';
 import type { FastifyInstance } from 'fastify';
 import { decryptJson } from '../crypto.js';
 import { db, event, id } from '../db.js';
@@ -10,10 +11,10 @@ const SOCIAL_PLATFORMS = new Set(['telegram', 'max', 'vk', 'instagram']);
 const PRIVATE_FIELDS = new Set([
   'accesstoken', 'bottoken', 'uploadaccesstoken', 'clientsecret', 'password',
   'apikey', 'refreshtoken', 'authorization', 'token', 'privatekey',
-  'credentialsencrypted', 'credentials', 'idtoken', 'oauthcode', 'authorizationcode', 'secret'
+  'credentialsencrypted', 'credentials', 'idtoken', 'oauthcode', 'authorizationcode', 'authorizationresponse', 'secret'
 ]);
 const SAFE_REASONS: Record<string, string> = {
-  ...vkIdErrors,
+  ...vkIdErrors, ...vkMiniErrors,
   INVALID_INPUT: 'Не заполнены или некорректны поля подключения. Проверьте ключ и назначение.',
   CREDENTIAL_REJECTED: 'Площадка отклонила ключ: ключ недействителен или срок его действия истёк. Проверьте разрешения.',
   IP_RESTRICTED: 'VK отклонил ключ: он привязан к другому IP-адресу. Проверьте разрешённый IP для этого ключа.',
@@ -46,6 +47,7 @@ function operationFor(method: string, path: string): TrackedOperation | null {
   if (method === 'POST' && /^\/api\/accounts\/[^/]+\/activate$/.test(path)) return { route: 'accounts.activate', operation: 'activate' };
   if (method === 'POST' && /^\/api\/accounts\/[^/]+\/vk-community\/test$/.test(path)) return { route: 'accounts.vk-community.test', operation: 'check' };
   if (method === 'POST' && /^\/api\/accounts\/[^/]+\/vk-community$/.test(path)) return { route: 'accounts.vk-community.create', operation: 'save' };
+  if (method === 'POST' && path === '/api/vk/mini/finish') return { route: 'vk.mini.finish', operation: 'oauth' };
   if (method === 'GET' && path === '/api/vk/oauth/callback') return { route: 'vk.oauth.callback', operation: 'oauth' };
   if (method === 'GET' && path === '/api/vk/oauth/result') return { route: 'vk.oauth.result', operation: 'oauth' };
   return null;

@@ -231,6 +231,114 @@ async function startVkAuthorization(name, destinationKind, groupId, setup, uploa
   window.location.assign(url.href);
 }
 
+async function openMiniPhotoForm(row, account) {
+  const out = row.querySelector('.operator-account-result');
+  out.innerHTML = '<div role="status">Проверяю подключение группы…</div>';
+  const placeholder = out.firstChild;
+  try {
+    const start = await operatorApi('/api/vk/mini/start', { method: 'POST', body: JSON.stringify({
+      accountId: account.id, groupId: String(account.destination_id),
+      expectedCredentialVersion: account.capabilityProfile?.credentialVersion
+    }) });
+    if (!placeholder.isConnected) return;
+    const url = new URL(start.authorizationUrl);
+    if (url.origin !== 'https://oauth.vk.com' || url.pathname !== '/authorize') throw new Error();
+    out.innerHTML = `<form class="operator-mini-photo operator-form" autocomplete="off">
+      <h4 class="full">Фото через мини-приложение №<span class="mini-id"></span></h4>
+      <div class="full">
+        <p>1. Разрешите доступ к фото от имени администратора группы. Откроется новая вкладка.</p>
+        <a class="mini-authorize" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Открыть VK и разрешить фото ↗</a>
+      </div>
+      <div class="full">
+        <p>2. После согласия страница VK может быть пустой. Скопируйте её адрес целиком и вернитесь сюда. Ответ действует 10 минут.</p>
+        <label>Адрес страницы после согласия VK<input class="mini-response" type="password" autocomplete="off" maxlength="8192" spellcheck="false" required placeholder="https://oauth.vk.com/blank.html…"></label>
+      </div>
+      <div class="full">
+        <p>3. В настройках этого мини-приложения скопируйте «Защищённый ключ».</p>
+        <label>Защищённый ключ мини-приложения<input class="mini-secret" type="password" autocomplete="new-password" minlength="8" maxlength="256" required></label>
+        <p class="muted">Вставляйте эти данные только сюда. Ключ приложения используется один раз. Публикатор сохранит зашифрованный доступ к фото после проверки. Постов и загрузок при проверке нет.</p>
+      </div>
+      <div class="row-actions full"><button type="submit" class="primary">Проверить и подключить фото</button>
+        <button type="button" class="secondary mini-close">Отмена</button></div>
+      <div class="full mini-status" role="status" aria-live="polite"></div>
+    </form>`;
+    const form = out.querySelector('.operator-mini-photo');
+    form.querySelector('.mini-id').textContent = start.clientId;
+    const link = form.querySelector('.mini-authorize');
+    link.href = url.href;
+    link.focus();
+    const secret = form.querySelector('.mini-secret');
+    const response = form.querySelector('.mini-response');
+    const status = form.querySelector('.mini-status');
+    const submit = form.querySelector('[type=submit]');
+    const close = form.querySelector('.mini-close');
+    close.onclick = () => { form.reset(); out.replaceChildren(); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const address = response.value.trim();
+      if (!/^https:\/\/oauth\.vk\.(?:com|ru)\/blank\.html[?#]/.test(address) || /(?:access_token|refresh_token|client_secret)=/i.test(address)) {
+        response.value = '';
+        response.focus();
+        status.textContent = 'Нужен адрес страницы VK с одноразовым кодом. Не вставляйте ключ пользователя.';
+        return;
+      }
+      const body = JSON.stringify({ accountId: account.id, authorizationResponse: address, clientSecret: secret.value.trim() });
+      form.reset();
+      submit.disabled = close.disabled = true;
+      link.removeAttribute('href');
+      status.textContent = 'Проверяю доступ к фотографиям…';
+      let saved;
+      try {
+        saved = await operatorApi('/api/vk/mini/finish', { method: 'POST', body });
+      } catch (error) {
+        if (!form.isConnected) return;
+        form.replaceChildren(status);
+        status.classList.add('error');
+        status.textContent = error?.diagnosticCode?.startsWith('VK_MINI_') ? error.message :
+          'Не удалось получить подтверждение. Перед повтором обновите страницу и проверьте группу.';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'secondary';
+        retry.textContent = 'Начать заново';
+        retry.onclick = () => openMiniPhotoForm(row, account);
+        form.append(retry);
+        return;
+      }
+      if (!form.isConnected) return;
+      await renderSocialsPage();
+      const target = [...operatorView.querySelectorAll('.operator-connection')].find(r => r.dataset.accountId === account.id);
+      if (target) {
+        target.querySelector('.operator-account-result').textContent = 'VK подтвердил подготовку фото до ' +
+          new Date(saved.expiresAt).toLocaleString('ru-RU') + '. Файлы и посты не отправлялись.';
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    };
+  } catch (error) {
+    if (placeholder.isConnected) placeholder.textContent = error?.httpStatus === 400 || error?.httpStatus === 409
+      ? error.message : 'Не удалось открыть подключение. Проверьте настройки мини-приложения и адрес Публикатора.';
+  }
+}
+
+async function mountMiniPhotoActions(accounts) {
+  const rows = [...operatorView.querySelectorAll('.operator-connection[data-platform="vk"]')];
+  if (!rows.length) return;
+  const settings = await operatorApi('/api/vk/mini/config').catch(() => null);
+  if (!settings?.clientId) return;
+  for (const row of rows) {
+    const account = accounts.find(a => a.id === row.dataset.accountId);
+    const manual = row.querySelector('.operator-vk-upload-key');
+    if (!row.isConnected || !manual || account?.destination_kind !== 'COMMUNITY' ||
+        account.video_publish_ready || (account.photo_publish_ready && !account.mini_photo_expires_at)) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'primary operator-mini-open';
+    button.textContent = 'Фото через мини-приложение';
+    button.onclick = () => openMiniPhotoForm(row, account);
+    manual.before(button);
+  }
+}
+
 function mountVkUploaderHelp(form, account, accounts) {
   const groupId = String(account.destination_id || '');
   if (account.destination_kind !== 'COMMUNITY' || !/^\d+$/.test(groupId)) return;
@@ -532,10 +640,11 @@ async function renderSocialsPage() {
           const credentialOnly = account.platform === 'vk' && account.credential_only === true;
           const pendingKey = account.platform === 'vk' && account.verification_status === 'PENDING';
           const canAddVkCommunity = account.platform === 'vk' && !pendingKey && !credentialOnly && account.destination_kind === 'PERSONAL';
-          return `<div class="operator-connection" data-account-id="${operatorEsc(account.id)}" data-platform="${operatorEsc(account.platform)}" data-credential-version="${operatorEsc(account.capabilityProfile?.credentialVersion || '')}"><span class="operator-platform-badge">${operatorEsc(account.platform)}</span><div class="operator-connection-main"><strong>${operatorEsc(account.name)}</strong><span>${pendingKey ? 'Ключ сохранён · проверка не завершена · публикация выключена' : credentialOnly ? `Ключ сообщества · текст: ${account.enabled && account.text_publish_ready ? 'включён' : 'выключен'} · фото: ${account.photo_publish_ready ? 'доступны' : account.photo_key_present ? 'проверка ключа загрузки не пройдена' : 'добавьте пользовательский ключ загрузки'}` : account.enabled ? 'Включено · назначение можно подтвердить кнопкой «Проверить»' : 'Отключено · назначение можно подтвердить кнопкой «Проверить»'}</span>${credentialOnly && account.capabilityProfile?.profileCurrent ? `<div class="small">Доступ: ${account.capabilityProfile.accessLevel === 'FULL' ? 'полный' : account.capabilityProfile.accessLevel === 'PARTIAL' ? 'частичный' : 'ограниченный'} · текст: ${account.capabilityProfile.semantic?.publicationReadiness?.TEXT?.state === 'READY' ? 'доступен' : 'не подтверждён'} · фото и карусель: ${account.capabilityProfile.semantic?.publicationReadiness?.IMAGE?.state === 'READY' ? 'доступны' : 'нужен рабочий ключ загрузки'}</div> <div class="small">Видео: ${account.video_publish_ready ? 'доступно' : operatorEsc(account.video_setup_error || 'нужен личный ключ с правом video')}</div>${account.photo_setup_error ? `<div class="small error">${operatorEsc(account.photo_setup_error)}</div>` : ''}` : ''}<div class="operator-account-result">${account.platform === 'max' ? maxCapabilityCard(account.capabilityProfile) : ''}</div></div><div class="operator-connection-actions"><button class="secondary operator-test-account" type="button">Проверить</button>${account.platform === 'max' ? '<button class="secondary operator-max-destination" type="button" data-mode="replace">Изменить чат</button><button class="secondary operator-max-destination" type="button" data-mode="add">Добавить чат</button>' : ''}${credentialOnly ? '<button class="secondary operator-vk-upload-key" type="button">Ключ для фото и видео</button>' : ''}${canAddVkCommunity ? '<button class="secondary operator-add-vk-community" type="button">Добавить сообщество</button>' : ''}${pendingKey ? '<button class="secondary operator-activate-account" type="button">Завершить проверку</button>' : ''}${pendingKey ? '' : `<button class="secondary operator-toggle-account" type="button" data-enabled="${account.enabled ? '1' : '0'}">${account.enabled ? 'Отключить' : 'Включить'}</button>`}</div></div>`;
+          return `<div class="operator-connection" data-account-id="${operatorEsc(account.id)}" data-platform="${operatorEsc(account.platform)}" data-credential-version="${operatorEsc(account.capabilityProfile?.credentialVersion || '')}"><span class="operator-platform-badge">${operatorEsc(account.platform)}</span><div class="operator-connection-main"><strong>${operatorEsc(account.name)}</strong><span>${pendingKey ? 'Ключ сохранён · проверка не завершена · публикация выключена' : credentialOnly ? `Ключ сообщества · текст: ${account.enabled && account.text_publish_ready ? 'включён' : 'выключен'} · фото: ${account.photo_publish_ready ? 'доступны' : account.photo_key_present ? 'проверка ключа загрузки не пройдена' : 'добавьте пользовательский ключ загрузки'}` : account.enabled ? 'Включено · назначение можно подтвердить кнопкой «Проверить»' : 'Отключено · назначение можно подтвердить кнопкой «Проверить»'}</span>${credentialOnly && account.capabilityProfile?.profileCurrent ? `<div class="small">Доступ: ${account.capabilityProfile.accessLevel === 'FULL' ? 'полный' : account.capabilityProfile.accessLevel === 'PARTIAL' ? 'частичный' : 'ограниченный'} · текст: ${account.capabilityProfile.semantic?.publicationReadiness?.TEXT?.state === 'READY' ? 'доступен' : 'не подтверждён'} · фото и карусель: ${!account.mini_photo_expired && account.capabilityProfile.semantic?.publicationReadiness?.IMAGE?.state === 'READY' ? 'доступны' : 'нужен рабочий ключ загрузки'}</div> ${account.mini_photo_expires_at && !account.mini_photo_expired ? '<div class="small">Фото доступны до ' + operatorEsc(new Date(account.mini_photo_expires_at).toLocaleString('ru-RU')) + '. Для продления снова разрешите фото.</div>' : ''}<div class="small">Видео: ${account.video_publish_ready ? 'доступно' : operatorEsc(account.video_setup_error || 'нужен личный ключ с правом video')}</div>${account.photo_setup_error ? `<div class="small error">${operatorEsc(account.photo_setup_error)}</div>` : ''}` : ''}<div class="operator-account-result">${account.platform === 'max' ? maxCapabilityCard(account.capabilityProfile) : ''}</div></div><div class="operator-connection-actions"><button class="secondary operator-test-account" type="button">Проверить</button>${account.platform === 'max' ? '<button class="secondary operator-max-destination" type="button" data-mode="replace">Изменить чат</button><button class="secondary operator-max-destination" type="button" data-mode="add">Добавить чат</button>' : ''}${credentialOnly ? '<button class="secondary operator-vk-upload-key" type="button">Ключ для фото и видео</button>' : ''}${canAddVkCommunity ? '<button class="secondary operator-add-vk-community" type="button">Добавить сообщество</button>' : ''}${pendingKey ? '<button class="secondary operator-activate-account" type="button">Завершить проверку</button>' : ''}${pendingKey ? '' : `<button class="secondary operator-toggle-account" type="button" data-enabled="${account.enabled ? '1' : '0'}">${account.enabled ? 'Отключить' : 'Включить'}</button>`}</div></div>`;
         }).join('') : '<div class="operator-empty">Пока нет ни одного подключения. Выберите площадку выше.</div>'}</div>
       </section>
     </div>`;
+    void mountMiniPhotoActions(accounts);
     const oauthTicket = new URLSearchParams(window.location.search).get('vk_oauth_result');
     if (oauthTicket) {
       const banner = operatorView.querySelector('#operator-oauth-banner');

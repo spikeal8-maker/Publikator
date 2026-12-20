@@ -7,6 +7,7 @@ import {
 } from './platforms/credential-inspection.js';
 import { normalizeVkCommunityId, resolveVkDestination, vkCall, vkDestinationKind } from './platforms/vk.js';
 import { PlatformError } from './platforms/types.js';
+import { VkMiniError, miniPhotoExpired, type VkMiniGrant } from './platforms/vk-mini.js';
 import { renewVkId, VkIdError, type VkIdGrant, type VkIdTokens } from './platforms/vk-id.js';
 import {
   buildCapabilityProfile,
@@ -694,10 +695,43 @@ export async function configureVkUploadCredential(input: {accountId: string; upl
 }
 
 
+/** Apply a clock gate without changing the fingerprint of the last real inspection.
+ * Only the service layer can see the encrypted secondary credential. */
+export function expiredMiniPhotos(view: CapabilityProfileView): boolean {
+  if (!view.semantic?.methods.some(m => m.machineCode === 'VK_MINI_UPLOAD_CONFIRMED')) return false;
+  try {
+    const row = accountRow(view.accountId);
+    return row.credential_version !== view.credentialVersion ||
+      miniPhotoExpired(decryptJson<Record<string, unknown>>(row.credentials_encrypted).vkMiniGrant);
+  } catch { return true; }
+}
+
+/** The mini-app can only provide photos for the selected, versioned GROUP. */
+export type VkMiniTarget = { accountId: string; groupId: string; expectedCredentialVersion: number };
+
+export function checkMiniTarget(input: VkMiniTarget, userId?: string): void {
+  const row = accountRow(input.accountId);
+  if (row.platform !== 'vk' || row.credential_version !== input.expectedCredentialVersion) {
+    throw new VkMiniError('VK_MINI_CONFLICT');
+  }
+  const stored = decryptJson<Record<string, unknown>>(row.credentials_encrypted);
+  if (stored.authKind !== 'COMMUNITY' || String(stored.groupId) !== input.groupId) throw new VkMiniError('VK_MINI_GROUP');
+  const previous = stored.vkMiniGrant as VkMiniGrant | undefined;
+  if (stored.vkIdGrant || stored.videoPublishReady || (stored.photoPublishReady && !previous)) {
+    throw new VkMiniError('VK_MINI_EXISTING');
+  }
+  if (userId && ((stored.uploadUserId && stored.uploadUserId !== userId) || (previous && previous.userId !== userId))) {
+    throw new VkMiniError('VK_MINI_OWNER');
+  }
+  requireNoPendingPublications(row);
+}
+
 /** Inspect the combined roles before changing a working community connection. */
 export async function attachVkOauthUploader(input: {
   accountId: string; expectedCredentialVersion: number; groupId: string; userId: string; uploadAccessToken: string;
+  miniGrant?: VkMiniGrant;
 }): Promise<{ videoReady: boolean }> {
+  if (input.miniGrant) checkMiniTarget(input, input.userId);
   const before = accountRow(input.accountId);
   if (before.platform !== 'vk' || before.credential_version !== input.expectedCredentialVersion) {
     throw new SocialCredentialVersionConflictError();
@@ -707,10 +741,25 @@ export async function attachVkOauthUploader(input: {
     requestError('VK: не удалось подтвердить подключение сообщества.');
   }
   const candidate = normalizeCredentials('vk', { ...stored, uploadAccessToken: input.uploadAccessToken });
+  if (input.miniGrant) candidate.vkMiniGrant = input.miniGrant;
   const inspected = redactInspectionSecrets(await credentialInspector('vk', candidate), candidate);
   const profile = profileInput('vk', inspected);
   const built = buildCapabilityProfile(profile);
   const checked = verifiedPublisherCredentials('vk', candidate, inspected, built);
+  if (input.miniGrant) {
+    if (!checked.textPublishReady || checked.groupId !== input.groupId) throw new VkMiniError('VK_MINI_GROUP');
+    if (!checked.photoPublishReady) {
+      const failed = inspected.methods.find(m => ['account.getAppPermissions','users.get','photos.getWallUploadServer'].includes(m.method)
+        && (m.state === 'DENIED' || m.state === 'UNAVAILABLE'));
+      if (failed?.method === 'account.getAppPermissions') {
+        throw new VkMiniError(failed.machineCode === 'VK_1051' ? 'VK_MINI_PERMISSIONS_1051' : 'VK_MINI_PERMISSIONS');
+      }
+      if (failed?.method === 'users.get') throw new VkMiniError('VK_MINI_USER');
+      throw new VkMiniError('VK_MINI_UPLOAD');
+    }
+    if (checked.uploadUserId !== input.userId || input.miniGrant.userId !== input.userId) throw new VkMiniError('VK_MINI_OWNER');
+    if (miniPhotoExpired(input.miniGrant)) throw new VkMiniError('VK_MINI_EXPIRED');
+  }
   if (checked.authKind !== 'COMMUNITY' || checked.groupId !== input.groupId ||
       !checked.textPublishReady || !checked.photoPublishReady || checked.uploadUserId !== input.userId ||
       (checked.videoPublishReady && checked.videoUploadUserId !== input.userId) ||

@@ -74,6 +74,9 @@ jobs:
           set -euo pipefail
           find public -maxdepth 1 -type f -name '*.js' -print0 | sort -z | xargs -0 -n1 node --check
 
+      - name: VK-MINI-PHOTO-001 isolated photo consent, expiry, browser and no publication
+        run: node scripts/vk-mini-photo-e2e.mjs
+
       - name: VK-ID-DIRECT-001 direct PKCE, personal wall, community and token renewal
         run: node scripts/vk-id-direct-e2e.mjs
 

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { registerVkMiniRoutes } from './vk-mini.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { getVkOauthAuthorizationConfig } from '../config.js';
 import { decryptJson, verifySessionToken } from '../crypto.js';
@@ -148,6 +149,7 @@ const bindingPath = '/api/vk/oauth/callback';
 function vkIdCookie(state: string): string { return 'publikator_vk_' + state; }
 
 export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void> {
+  registerVkMiniRoutes(app, authorizedOwner);
   app.get('/api/vk/id/config', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const clientId = process.env.VK_ID_CLIENT_ID?.trim() || '';

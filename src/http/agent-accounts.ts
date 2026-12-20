@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { db, id } from '../db.js';
+import { expiredMiniPhotos } from '../social-account-credentials.js';
 import { getOwnerAgent } from '../agent-owner-registry.js';
 import { AgentRegistryError } from '../agent-registry-error.js';
 import { assertEffectiveAgentGrant, type VerifiedAgentIdentity } from '../agent-grant-acl.js';
@@ -44,6 +45,7 @@ function publicCapability(row: AccountRow) {
   const profile = readCapabilityProfile(row.id);
   const verified = profile.profileCurrent && profile.lastCheckStatus === 'SUCCESS'
     && profile.semantic?.credential.validity === 'CONFIRMED';
+  const expiredPhotos = row.platform === 'vk' && expiredMiniPhotos(profile);
   const formats = FORMAT_MAP.map(([format, source]) => {
     const evidence = verified ? profile.semantic?.publicationReadiness[source] : undefined;
     let state: PublicState = 'UNKNOWN';
@@ -54,6 +56,9 @@ function publicCapability(row: AccountRow) {
     } else if (!verified) {
       state = 'UNKNOWN';
       reasonCode = 'CAPABILITY_NOT_VERIFIED';
+    } else if (expiredPhotos && (format === 'IMAGE' || format === 'CAROUSEL')) {
+      state = 'BLOCKED';
+      reasonCode = 'VK_MINI_EXPIRED';
     } else if (evidence?.state === 'READY') {
       state = 'READY';
     } else if (evidence?.state === 'BLOCKED' || evidence?.state === 'SETUP_REQUIRED'
