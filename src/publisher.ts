@@ -445,7 +445,7 @@ async function publishTargetInternal(targetId: string, forcedRevisionId?: string
         platformPublisher.validate(input);
       } catch (error) {
         throw new PlatformError(error instanceof VkIdError ? error.message : vkIdErrors.VK_ID_REFRESH, {
-          retryable: error instanceof VkIdError && error.reason === 'VK_ID_NETWORK', outcomeUnknown: false
+          retryable: error instanceof VkIdError && (error.reason === 'VK_ID_NETWORK' || error.reason === 'VK_ID_API_NETWORK'), outcomeUnknown: false
         });
       }
     }

@@ -25,7 +25,8 @@ const names = new Set([groupToken, code, device, 'test-refresh-', 'test-user-', 
 function noSecrets(value) {
   for (const secret of names) assert.ok(!JSON.stringify(value).includes(secret), 'secret in public response or diagnostic');
 }
-let fault, exchanges = 0, refreshes = 0, writeCalls = 0;
+let fault, exchanges = 0, refreshes = 0, writeCalls = 0, maskProbes = 0, uploadProbes = 0;
+const identityOnly = () => ['scope','profile','unavailable','badMask','maskConfirmed','maskDenied','notAdmin','groupForbidden'].includes(fault);
 const challenges = new Map();
 const error = error_code => Response.json({error:{error_code, error_msg:'untrusted-upstream'}});
 globalThis.fetch = async (input, init) => {
@@ -55,7 +56,7 @@ globalThis.fetch = async (input, init) => {
     return Response.json({
       state: fault === 'state' ? 'wrong' : state, user_id: fault === 'owner' ? 999 : 123,
       refresh_token: 'test-refresh-' + (exchanges + refreshes), access_token: 'test-user-' + (exchanges + refreshes),
-      expires_in: renew ? 3600 : 60, scope: fault === 'scope' ? 'vkid.personal_info' : 'photos wall groups'
+      expires_in: renew ? 3600 : 60, scope: identityOnly() ? 'vkid.personal_info' : 'photos wall groups'
     });
   }
   assert.equal(url.origin, 'https://api.vk.com');
@@ -65,14 +66,22 @@ globalThis.fetch = async (input, init) => {
   const method = url.pathname.split('/').pop();
   switch (method) {
     case 'groups.getTokenPermissions': return group ? Response.json({response:{permissions:[{name:'wall'}]}}) : error(27);
-    case 'account.getAppPermissions': return Response.json({response:8196});
+    case 'account.getAppPermissions':
+      assert.equal(group,false);
+      maskProbes++;
+      if (fault === 'profile') return error(1051);
+      if (fault === 'unavailable') throw new Error('untrusted-upstream');
+      if (fault === 'badMask') return Response.json({response:'4'});
+      return Response.json({response:fault === 'scope' ? 8192 : 8196});
     case 'users.get': return Response.json({response:[{id:123,first_name:'Fixture'}]});
     case 'groups.getById':
+      if (fault === 'groupForbidden' && !group) return error(15);
       assert.equal(body.get('group_id'),group ? null : '12345');
-      return Response.json({response:{groups:[{id:12345,name:'Group',is_admin:1,admin_level:fault === 'role' ? 1 : 3}]}});
+      return Response.json({response:{groups:[{id:12345,name:'Group',is_admin:1,admin_level:['role','notAdmin'].includes(fault) ? 1 : 3}]}});
     case 'photos.getWallUploadServer':
       assert.equal(group,false);
-      return fault === 'photo' ? error(15) : Response.json({response:{upload_url:'https://pu.vk.com/test'}});
+      uploadProbes++;
+      return ['photo','maskDenied'].includes(fault) ? error(15) : Response.json({response:{upload_url:'https://pu.vk.com/test'}});
     default: writeCalls++; throw new Error('Unexpected VK operation');
   }
 };
@@ -150,14 +159,41 @@ try {
   const read = () => db.prepare('SELECT * FROM social_accounts WHERE id=?').get(accountId);
   const initial = read();
   const target = { ...personal, name:'Other name', destinationKind:'COMMUNITY', groupId:'12345', uploaderId:accountId, video:true };
+  // An incomplete VK ID scope must never activate a wall based on login alone.
+  for (const [mode, diagnostic, uploads] of [
+    ['scope', 'VK_ID_PHOTOS_SCOPE', 0],
+    ['badMask', 'VK_ID_PERMISSIONS', 0],
+    ['profile', 'VK_ID_API_PROFILE', 0],
+    ['unavailable', 'VK_ID_API_NETWORK', 0],
+    ['groupForbidden', 'VK_ID_GROUP_ACCESS', 0],
+    ['notAdmin', 'VK_ID_OWNER', 0],
+    ['maskDenied', 'VK_ID_UPLOAD_DENIED', 1],
+    ['photo', 'VK_ID_UPLOAD_DENIED', 1]
+  ]) {
+    fault = mode;
+    const before = uploadProbes;
+    const checked = await result(await callback(await begin(target)));
+    assert.equal(checked.ok,false);
+    assert.equal(checked.diagnosticCode,diagnostic,mode + ' ' + JSON.stringify(checked));
+    if (uploads === 0) assert.doesNotMatch(checked.message,/photos\.getWallUploadServer/);
+    assert.equal(uploadProbes-before,uploads,mode);
+    assert.deepEqual(read(),initial);
+  }
+  fault = null;
   const stale = await begin(target);
   assert.equal(stale.scope,'photos groups video');
   for (fault of ['role','photo','owner']) {
     assert.equal((await result(await callback(await begin(target)))).ok,false);
     assert.deepEqual(read(),initial);
   }
-  fault = null;
+  // Even when VK ID returns identity scopes only, the exact USER token
+  // can prove an application grant, ownership, group role and upload readiness.
+  fault = 'maskConfirmed';
+  const masksBefore = maskProbes, uploadsBefore = uploadProbes;
   const linked = await result(await callback(await begin(target)));
+  assert.ok(maskProbes > masksBefore);
+  assert.equal(uploadProbes,uploadsBefore+1);
+  fault = null;
   assert.equal(linked.ok,true,JSON.stringify(linked));
   assert.equal((await result(await callback(stale))).ok,false);
   const first = read();

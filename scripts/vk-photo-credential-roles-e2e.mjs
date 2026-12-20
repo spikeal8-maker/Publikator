@@ -20,6 +20,7 @@ let secondary = 'fixture-photo-user-secret';
 let refreshes = 0;
 const calls = [];
 let helperAllowed = true;
+let identityOnly = false;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input);
   if (url.startsWith('https://id.vk.ru/oauth2/auth?')) {
@@ -29,7 +30,7 @@ globalThis.fetch = async (input, init = {}) => {
     assert.equal(init.body.get(renewal ? 'refresh_token' : 'code'),renewal ? 'fixture-renewal' : 'fixture-code');
     secondary = renewal ? 'fixture-renewed-user' : 'fixture-fresh-user';
     return Response.json({ access_token: secondary, refresh_token: renewal ? 'fixture-next' : 'fixture-renewal',
-      user_id:20401871, expires_in:renewal ? 3600 : 60, state:params.get('state'), scope:'photos groups' });
+      user_id:20401871, expires_in:renewal ? 3600 : 60, state:params.get('state'), scope:identityOnly ? 'vkid.personal_info' : 'photos groups' });
   }
   if (url === 'https://pu.vk.com/photo-fixture-upload') {
     assert.ok(init.body instanceof FormData);
@@ -58,7 +59,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === 'account.getAppPermissions') {
     if (token === 'service-fixture') return fail(27, 'method unavailable with service authorization');
     if (token !== secondary) return fail(5, 'access_token was given to another ip address');
-    return Response.json({ response: 4 });
+    return Response.json({ response: identityOnly ? 0 : 4 });
   }
   if (method === 'users.get') return Response.json({ response: [{ id: 20401871, first_name: 'Fixture', screen_name: 'fixture' }] });
   if (method === 'photos.getWallUploadServer') {
@@ -163,8 +164,27 @@ try {
   const auth = new URL(page.url());
   assert.equal(auth.searchParams.get('scope'),'photos groups');
   assert.equal(auth.searchParams.get('code_challenge_method'),'S256');
-  const done = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vk/oauth/result');
+  identityOnly = true;
+  const denied = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vk/oauth/result');
   await page.goto('http://127.0.0.1:18095/api/vk/oauth/callback?code=fixture-code&device_id=fixture-device&state='+auth.searchParams.get('state'));
+  assert.equal((await (await denied).json()).diagnosticCode,'VK_ID_PHOTOS_SCOPE');
+  const banner = page.locator('#operator-oauth-banner');
+  await banner.getByText('Что делать дальше').click();
+  const publicText = await banner.getByLabel('Текст обращения в VK').inputValue();
+  assert.match(publicText,/12345678/);
+  assert.match(publicText,/account\.getAppPermissions/);
+  for (const secret of [primary,secondary,'fixture-code','fixture-device','fixture-renewal','manual-must-not-be-sent']) {
+    assert.equal(publicText.includes(secret),false);
+  }
+  assert.equal(db.prepare('SELECT credentials_encrypted FROM social_accounts WHERE id=?').get(account.id).credentials_encrypted,account.credentials_encrypted);
+  identityOnly = false;
+  await page.locator('.operator-vk-upload-key').click();
+  await upload.getByRole('button',{name:'Подключить через VK'}).click();
+  await page.waitForURL('https://id.vk.ru/authorize**');
+  const nextAuth = new URL(page.url());
+  assert.notEqual(nextAuth.searchParams.get('state'),auth.searchParams.get('state'));
+  const done = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vk/oauth/result');
+  await page.goto('http://127.0.0.1:18095/api/vk/oauth/callback?code=fixture-code&device_id=fixture-device&state='+nextAuth.searchParams.get('state'));
   const consent = await (await done).json();
   assert.equal(consent.ok,true,JSON.stringify(consent));
   assert.equal(refreshes,0);

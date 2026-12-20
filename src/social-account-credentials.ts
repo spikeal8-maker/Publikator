@@ -6,6 +6,7 @@ import {
   type CredentialInspectionResult
 } from './platforms/credential-inspection.js';
 import { normalizeVkCommunityId, resolveVkDestination, vkCall, vkDestinationKind } from './platforms/vk.js';
+import { PlatformError } from './platforms/types.js';
 import { renewVkId, VkIdError, type VkIdGrant, type VkIdTokens } from './platforms/vk-id.js';
 import {
   buildCapabilityProfile,
@@ -744,11 +745,46 @@ export function checkVkIdUploader(accountId: string, groupId: string): void {
 type VkIdWall = { destinationKind: 'PERSONAL' | 'COMMUNITY'; groupId?: string; name: string };
 type VkIdWrite = { tokens: VkIdTokens; wall: VkIdWall; uploaderId?: string; versions?: string; renewal?: SocialAccountRow };
 
+async function readVkIdAccess(method: 'groups.getById' | 'account.getAppPermissions', accessToken: string, fields: Record<string, string> = {}) {
+  try {
+    return await vkCall(method, { access_token: accessToken, v: '5.199', ...fields });
+  } catch (error) {
+    if (error instanceof PlatformError) {
+      if (Number(error.code) === 1051) throw new VkIdError('VK_ID_API_PROFILE');
+      if (error.retryable) throw new VkIdError('VK_ID_API_NETWORK');
+    }
+    throw new VkIdError(method === 'groups.getById' ? 'VK_ID_GROUP_ACCESS' : 'VK_ID_PERMISSIONS');
+  }
+}
+
+// VK ID may list identity scopes only. Consult the VK API permission mask for
+// this exact USER token. A positive bit still needs the owner and wall probes.
+async function verifyVkIdPhotoPermission(tokens: VkIdTokens): Promise<void> {
+  if (!tokens.scopes.length || tokens.scopes.includes('photos')) return;
+  const mask: unknown = await readVkIdAccess('account.getAppPermissions', tokens.accessToken);
+  if (typeof mask !== 'number' || !Number.isSafeInteger(mask) || mask < 0 || mask > 0x7fffffff) {
+    throw new VkIdError('VK_ID_PERMISSIONS');
+  }
+  const VK_API_5_199_PHOTOS = 4;
+  if (!(mask & VK_API_5_199_PHOTOS)) throw new VkIdError('VK_ID_PHOTOS_SCOPE');
+}
+
+function vkIdPhotoFailure(inspection: CredentialInspectionResult): VkIdError {
+  const failed = inspection.methods.filter(m => ['account.getAppPermissions', 'users.get', 'photos.getWallUploadServer'].includes(m.method)
+    && (m.state === 'DENIED' || m.state === 'UNAVAILABLE'));
+  if (failed.some(m => m.machineCode === 'VK_1051')) return new VkIdError('VK_ID_API_PROFILE');
+  if (failed.some(m => m.state === 'UNAVAILABLE')) return new VkIdError('VK_ID_API_NETWORK');
+  if (failed.some(m => m.method === 'account.getAppPermissions')) return new VkIdError('VK_ID_PERMISSIONS');
+  if (failed.some(m => m.method === 'photos.getWallUploadServer' &&
+      (m.machineCode === 'VK_15' || m.machineCode === 'VK_7'))) return new VkIdError('VK_ID_UPLOAD_DENIED');
+  return new VkIdError('VK_ID_PHOTOS');
+}
+
 async function resolveManagedGroup(groupId: string, accessToken: string): Promise<string> {
   const ref = normalizeVkCommunityReference(groupId);
   const numeric = /^(?:-?|club|public|event)\d+$/i.test(ref);
   const requested = numeric ? normalizeVkCommunityId(ref) : ref;
-  const data = await vkCall('groups.getById', { access_token: accessToken, v: '5.199', group_id: requested, fields: 'screen_name' });
+  const data = await readVkIdAccess('groups.getById', accessToken, { group_id: requested, fields: 'screen_name' });
   const group = Array.isArray(data) ? data[0] : data?.groups?.[0] ?? data?.items?.[0];
   if (!group?.id || (numeric ? String(group.id) !== requested : String(group.screen_name).toLowerCase() !== requested.toLowerCase())
       || !(group.admin_level != null ? Number(group.admin_level) >= 2 : group.is_admin === 1 || group.is_admin === true)) {
@@ -768,7 +804,8 @@ export async function saveVkIdAccess(input: VkIdWrite): Promise<{ credentials: R
     else if (input.versions !== vkIdAccountVersions()) throw new VkIdError('VK_ID_CONFLICT');
   };
   assertFresh();
-  if (scopes.length && !scopes.includes('photos')) throw new VkIdError('VK_ID_PHOTOS');
+  await verifyVkIdPhotoPermission(tokens);
+  assertFresh();
   const destId = community ? await resolveManagedGroup(wall.groupId || '', accessToken) : grant.userId;
   assertFresh();
   const matching = (db.prepare("SELECT id FROM social_accounts WHERE platform='vk'").all() as { id: string }[])
@@ -812,7 +849,7 @@ export async function saveVkIdAccess(input: VkIdWrite): Promise<{ credentials: R
   const ready = built.semantic.publicationReadiness;
   if (ready.IMAGE.state !== 'READY' || ready.CAROUSEL.state !== 'READY' ||
       (uploader && (!checked.photoPublishReady || checked.uploadUserId !== grant.userId))) {
-    throw new VkIdError('VK_ID_PHOTOS');
+    throw vkIdPhotoFailure(inspected);
   }
   const video = ready.VIDEO.state === 'READY';
   const previousVideo = before && readCapabilityProfile(before.id).semantic?.publicationReadiness.VIDEO.state === 'READY';
