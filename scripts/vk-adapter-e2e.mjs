@@ -185,7 +185,8 @@ function successVideoPreparationSteps(finalStep) {
 
 try {
   assert.equal(PLATFORM_CAPABILITIES.vk.supportsVideo, true);
-  assert.equal(PLATFORM_CAPABILITIES.vk.supportsStories, false);
+  assert.equal(PLATFORM_CAPABILITIES.vk.supportsStories, true);
+  assert.equal(PLATFORM_CAPABILITIES.vk.supportsStorySequence, true);
   assert.equal(PLATFORM_CAPABILITIES.vk.supportsShortVideo, false);
   assert.equal(PLATFORM_CAPABILITIES.vk.verification.richMediaPendingLiveAcceptance, true);
   assert.deepEqual(resolveVkDestination(credentials), { kind: 'COMMUNITY', id: '12345', ownerId: '-12345' },

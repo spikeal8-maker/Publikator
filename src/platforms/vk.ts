@@ -1,3 +1,4 @@
+import { assertVkStory, publishVkStoryUnit } from './vk-story.js';
 import { miniPhotoExpired, vkMiniErrors } from './vk-mini.js';
 import fs from 'node:fs/promises';
 import { mediaAbsolutePath } from '../media.js';
@@ -372,7 +373,12 @@ async function prepareVideoAttachment(
 
 export const vkPublisher: SocialPublisher = {
   platform: 'vk',
+  publishUnit(input, index) { return publishVkStoryUnit(input, index, vkCall); },
   validate(input) {
+    if (input.publicationKind === 'STORY') {
+      assertVkStory(input);
+      return;
+    }
     requireString(input.credentials, 'accessToken');
     if (input.credentials.authKind === 'COMMUNITY') {
       if (isVideoPublication(input) || input.media.some(media => media.mime_type === 'video/mp4')) {
@@ -403,6 +409,7 @@ export const vkPublisher: SocialPublisher = {
     else assertImagePublication(input);
   },
   async publish(input: PublishInput): Promise<PublishResult> {
+    if (input.publicationKind === 'STORY') throw new PlatformError('Используйте отдельную отправку кадров истории.');
     this.validate(input);
     const accessToken = requireString(input.credentials, 'accessToken');
     const destination = resolveVkDestination(input.credentials);
@@ -430,7 +437,7 @@ export const vkPublisher: SocialPublisher = {
       else attachments.push(...await prepareImageAttachments({ ...input, media: [media] }, imageCommon, destination));
     }
 
-    const context = input.publicationKind === 'STORY' ? 'story_caption' : input.media.length ? 'media_caption' : 'text';
+    const context = input.media.length ? 'media_caption' : 'text';
     const compilation = input.textCompilation ?? compileLiteralPlainText('vk', input.text, context);
     if (compilation.platform !== 'vk' || compilation.transport.kind !== 'plain') {
       throw new Error('VK: unsupported text compilation transport');

@@ -1,3 +1,4 @@
+import { vkStoryServer } from './vk-story.js';
 import { maxFetch } from './max-transport.js';
 import { config } from '../config.js';
 import type { Platform } from '../db.js';
@@ -1000,6 +1001,18 @@ async function inspectVk(credentials: Record<string, unknown>): Promise<Credenti
         : { resolutionState: 'DENIED', kind: 'COMMUNITY', id: null, name: null, role: null, ownershipConfirmed: false };
     }
 
+    let storyReady = false;
+    if (destination.resolutionState === 'CONFIRMED' && destination.ownershipConfirmed &&
+        ownerId && destination.id === ownerId && declaredPermissions.includes('stories')) {
+      try {
+        await vkStoryServer(vkCall, common, ownerId);
+        storyReady = true;
+        methods.push(method('stories.getPhotoUploadServer', 'CONFIRMED', 'Получен адрес для фотоистории без отправки.', 'vk', 'VK_STORY_SERVER'));
+      } catch {
+        methods.push(method('stories.getPhotoUploadServer', 'NOT_CHECKED', 'Не удалось подтвердить адрес для истории.', 'vk', 'VK_STORY_UNVERIFIED'));
+      }
+    }
+
     const code = 'VK_USER_CREDENTIAL_REQUIRED';
     let photoReady = false;
     let verifiedVkUploadUserId: string | null = null;
@@ -1064,6 +1077,10 @@ async function inspectVk(credentials: Record<string, unknown>): Promise<Credenti
       destination,
       methods,
       publicationEvidence: {
+        STORY: publication(storyReady ? 'CONFIRMED' : 'SETUP_REQUIRED', {
+          reason: storyReady ? 'Доступны фотоистории сообщества.' : 'Проверьте право stories и доступ к загрузке историй.',
+          requiredMethods: ['groups.getTokenPermissions', 'groups.getById', 'stories.getPhotoUploadServer', 'stories.save']
+        }),
         TEXT: publication(destination.resolutionState === 'UNAVAILABLE' ? 'UNAVAILABLE'
           : destination.resolutionState === 'CONFIRMED' && declaredPermissions.includes('wall') ? 'CONFIRMED' : 'DENIED', {
           requiredMethods: ['groups.getTokenPermissions', 'groups.getById', 'wall.post'],

@@ -323,6 +323,7 @@ function verifiedPublisherCredentials(
       authKind: 'COMMUNITY',
       tokenGroupId: destination.id,
       textPublishReady: textReady,
+      storyPublishReady: profile.semantic.publicationReadiness.STORY.state === 'READY',
       photoPublishReady: photosReady,
       uploadUserId: photosReady ? inspection.verifiedVkUploadUserId : null,
       photoSetupError: photosReady ? null : (inspection.publicationEvidence.IMAGE?.reason || 'Подтвердите USER ключ загрузки фотографий')
