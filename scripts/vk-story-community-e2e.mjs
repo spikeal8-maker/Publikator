@@ -72,34 +72,34 @@ try {
   assert.equal(uploads,0);
   const accountId=account.id;
   const app = await buildApp();
-await app.ready();
-const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { password: process.env.ADMIN_PASSWORD } });
-assert.equal(login.statusCode, 200, login.body);
-const cookie = String(login.headers['set-cookie']).split(';')[0];
+  await app.ready();
+  const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { password: process.env.ADMIN_PASSWORD } });
+  assert.equal(login.statusCode, 200, login.body);
+  const cookie = String(login.headers['set-cookie']).split(';')[0];
   const payload = {projectId, title:'Фотоистория',body:'',contentFormat:'VK_STORY',scheduleMode:'MANUAL',targetAccountIds:[accountId]};
   const create = body=>app.inject({ method:'POST',url:'/api/posts',headers:{cookie},payload:body });
   assert.equal((await create({...payload, body:'discarded?'})).statusCode,400);
   assert.equal((await create({...payload,targetAccountIds:[]})).statusCode,400);
   const created=await create(payload);
   assert.equal(created.statusCode, 201, created.body);
-let post = created.json();
-const target = db.prepare('SELECT id FROM post_targets WHERE post_id=? AND account_id=?').get(post.id, accountId);
-assert.ok(target?.id);
+  let post = created.json();
+  const target = db.prepare('SELECT id FROM post_targets WHERE post_id=? AND account_id=?').get(post.id, accountId);
+  assert.ok(target?.id);
   assert.equal(post.publication_kind,'STORY');
   assert.equal(post.content_format,'STORY_SEQUENCE');
   for (let index = 0; index < 3; index += 1) {
   const bytes = await sharp({ create: { width: 420, height: 440, channels: 3, background: { r: 20 + index * 20, g: 40, b: 60 } } }).jpeg({ quality: 70 }).toBuffer();
   const saved = await saveImageVersioned(post.id, `story-${index + 1}.jpg`, bytes, post.content_version);
   post.content_version = saved.contentVersion;
-}
+  }
   const preview = platformPreviews(post.id).find(row=>row.targetId===target.id);
   assert.equal(preview.media.length,3);
   assert.ok(preview.media.every(m=>m.width===1080 && m.height===1920 && m.role==='story_item'));
   assert.equal(preview.issues.some(i=>i.severity==='error'),false,JSON.stringify(preview.issues));
   const revision = versioning.snapshotContentRevision(post.id, post.content_version, 'vk-story-test');
-const preflight = publisher.preflightRevision(revision.id);
-assert.equal(preflight.ok, true, JSON.stringify(preflight.issues));
-versioning.markReadyRevision(post.id, post.content_version, revision.id);
+  const preflight = publisher.preflightRevision(revision.id);
+  assert.equal(preflight.ok, true, JSON.stringify(preflight.issues));
+  versioning.markReadyRevision(post.id, post.content_version, revision.id);
   const {decryptJson}=await import('../dist/crypto.js');
   const creds=decryptJson(db.prepare('SELECT credentials_encrypted FROM social_accounts WHERE id=?').get(accountId).credentials_encrypted);
   const input={postId:post.id,title:'',text:'',publicMediaUrls:[],publicationKind:'STORY',contentFormat:'STORY_SEQUENCE',
@@ -119,19 +119,19 @@ versioning.markReadyRevision(post.id, post.content_version, revision.id);
   assert.equal(saves,2);
   assert.equal(db.prepare('SELECT status FROM posts WHERE id=?').get(post.id).status, 'PARTIAL');
 
-const genericRetry = await app.inject({ method: 'POST', url: `/api/targets/${target.id}/retry`, headers: { cookie } });
-assert.equal(genericRetry.statusCode, 409, genericRetry.body);
-assert.match(genericRetry.json().error, /multi-unit|PublicationUnit/i);
+  const genericRetry = await app.inject({ method: 'POST', url: `/api/targets/${target.id}/retry`, headers: { cookie } });
+  assert.equal(genericRetry.statusCode, 409, genericRetry.body);
+  assert.match(genericRetry.json().error, /multi-unit|PublicationUnit/i);
   const confirmAbsent = await app.inject({ method: 'POST', url: `/api/publication-units/${units[1].id}/recovery/confirm-not-published`, headers: { cookie } });
-assert.equal(confirmAbsent.statusCode, 200, confirmAbsent.body);
-units = delivery.listPublicationUnits(target.id);
-assert.deepEqual(units.map((unit) => unit.state), ['PUBLISHED', 'RETRY', 'PENDING']);
+  assert.equal(confirmAbsent.statusCode, 200, confirmAbsent.body);
+  units = delivery.listPublicationUnits(target.id);
+  assert.deepEqual(units.map((unit) => unit.state), ['PUBLISHED', 'RETRY', 'PENDING']);
 
-const continued = await app.inject({ method: 'POST', url: `/api/targets/${target.id}/sequence/continue`, headers: { cookie } });
-assert.equal(continued.statusCode, 200, continued.body);
-units = delivery.listPublicationUnits(target.id);
-assert.deepEqual(units.map((unit) => unit.state), ['PUBLISHED', 'PUBLISHED', 'PUBLISHED']);
-assert.deepEqual(units.map((unit) => unit.attempts), [1, 2, 1]);
+  const continued = await app.inject({ method: 'POST', url: `/api/targets/${target.id}/sequence/continue`, headers: { cookie } });
+  assert.equal(continued.statusCode, 200, continued.body);
+  units = delivery.listPublicationUnits(target.id);
+  assert.deepEqual(units.map((unit) => unit.state), ['PUBLISHED', 'PUBLISHED', 'PUBLISHED']);
+  assert.deepEqual(units.map((unit) => unit.attempts), [1, 2, 1]);
   assert.deepEqual(units.map(u=>u.external_id),['-321_101','-321_103','-321_104']);
   assert.equal(saves,4);
   mode='badReceipt';
@@ -139,7 +139,7 @@ assert.deepEqual(units.map((unit) => unit.attempts), [1, 2, 1]);
   assert.equal(calls.includes('wall.post'),false);
   assert.equal(calls.some(c=>c.startsWith('photos.')),false);
   assert.equal(db.prepare('SELECT state FROM post_targets WHERE id=?').get(target.id).state, 'PUBLISHED');
-assert.equal(db.prepare('SELECT status FROM posts WHERE id=?').get(post.id).status, 'PUBLISHED');
+  assert.equal(db.prepare('SELECT status FROM posts WHERE id=?').get(post.id).status, 'PUBLISHED');
   mode='ok';
   await app.listen({host:'127.0.0.1',port:18109});
   const {chromium}=await import('playwright-core');
@@ -170,6 +170,16 @@ assert.equal(db.prepare('SELECT status FROM posts WHERE id=?').get(post.id).stat
     assert.deepEqual(errors,[]);
     assert.equal(saves,5);
   } finally { await browser.close(); }
+  mode = 'denied';
+  const { recheckSocialAccount } = await import('../dist/social-account-credentials.js');
+  const denied = await recheckSocialAccount(accountId);
+  assert.notEqual(denied.capabilityProfile.semantic.publicationReadiness.STORY.state, 'READY');
+  const afterRevoke = decryptJson(db.prepare('SELECT credentials_encrypted FROM social_accounts WHERE id=?')
+    .get(accountId).credentials_encrypted);
+  assert.equal(Object.hasOwn(afterRevoke, 'storyPublishReady'), false);
+  assert.equal(afterRevoke.accessToken === creds.accessToken, true);
+  assert.equal(afterRevoke.textPublishReady, true);
+  assert.equal((await create(payload)).statusCode, 400);
   await app.close();
   console.log('VK-STORY-COMMUNITY-001 passed');
 } finally {

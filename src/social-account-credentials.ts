@@ -302,6 +302,9 @@ function verifiedPublisherCredentials(
   if (platform !== 'vk') return raw;
   const destination = inspection.destination;
   const common = { ...raw };
+  // Only a fresh, positive check may opt a community into photo stories.
+  // Omit this optional flag on legacy/non-story credentials and on revocation.
+  delete common.storyPublishReady;
   if (inspection.credential.validity !== 'CONFIRMED'
     || !destination || destination.resolutionState !== 'CONFIRMED' || !destination.id) {
     return { ...common, authKind: 'PENDING' };
@@ -323,7 +326,7 @@ function verifiedPublisherCredentials(
       authKind: 'COMMUNITY',
       tokenGroupId: destination.id,
       textPublishReady: textReady,
-      storyPublishReady: profile.semantic.publicationReadiness.STORY.state === 'READY',
+      ...(profile.semantic.publicationReadiness.STORY.state === 'READY' ? { storyPublishReady: true } : {}),
       photoPublishReady: photosReady,
       uploadUserId: photosReady ? inspection.verifiedVkUploadUserId : null,
       photoSetupError: photosReady ? null : (inspection.publicationEvidence.IMAGE?.reason || 'Подтвердите USER ключ загрузки фотографий')
