@@ -28,6 +28,8 @@ import {
   isVerifiedAccountPublishReady,
   normalizeSocialCredentialInput,
   recheckSocialAccount,
+  needsVkIdRefresh,
+  refreshVkIdAccount,
   saveAndCheckSocialAccount,
   saveUncheckedVkAccount,
   SocialAccountNotFoundError,
@@ -598,8 +600,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const row = db.prepare('SELECT platform,credentials_encrypted FROM social_accounts WHERE id=?').get(params.id) as { platform: Platform; credentials_encrypted: string } | undefined;
     if (!row) return reply.code(404).send({ error: 'Аккаунт не найден' });
     try {
-      const credentials = decryptJson<Record<string, unknown>>(row.credentials_encrypted);
+      let credentials = decryptJson<Record<string, unknown>>(row.credentials_encrypted);
       if (row.platform === 'vk') {
+        if (needsVkIdRefresh(credentials)) credentials = await refreshVkIdAccount(params.id, row.credentials_encrypted);
         const checked = await checkVkConnection(credentials);
         const pending = credentials.authKind === 'PENDING';
         const community = checked.details?.authKind === 'COMMUNITY';

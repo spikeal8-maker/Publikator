@@ -74,6 +74,12 @@ jobs:
           set -euo pipefail
           find public -maxdepth 1 -type f -name '*.js' -print0 | sort -z | xargs -0 -n1 node --check
 
+      - name: VK-ID-DIRECT-001 direct PKCE, personal wall, community and token renewal
+        run: node scripts/vk-id-direct-e2e.mjs
+
+      - name: VK-PHOTO-CREDENTIAL-ROLES-001 community OAuth entry, two-key browser and publication safety
+        run: node scripts/vk-photo-credential-roles-e2e.mjs
+
       - name: VK-GROUP-TEXT-001 community text publishing
         run: node scripts/vk-group-text-e2e.mjs
 
@@ -289,9 +295,6 @@ jobs:
         run: node scripts/max-connect-007-e2e.mjs
       - name: SOCIAL-ERROR-VISIBILITY-001 secret-safe social connection diagnostics
         run: node scripts/social-connection-output-guard-e2e.mjs
-
-      - name: VK-PHOTO-CREDENTIAL-ROLES-001 community OAuth entry, two-key browser and publication safety
-        run: node scripts/vk-photo-credential-roles-e2e.mjs
 
       - name: VK-GROUP-TEXT-001 ordinary operator browser journey
         run: node scripts/vk-group-text-browser-e2e.mjs

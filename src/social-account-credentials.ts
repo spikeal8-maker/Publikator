@@ -5,7 +5,8 @@ import {
   inspectSocialCredential,
   type CredentialInspectionResult
 } from './platforms/credential-inspection.js';
-import { vkDestinationKind } from './platforms/vk.js';
+import { normalizeVkCommunityId, resolveVkDestination, vkCall, vkDestinationKind } from './platforms/vk.js';
+import { renewVkId, VkIdError, type VkIdGrant, type VkIdTokens } from './platforms/vk-id.js';
 import {
   buildCapabilityProfile,
   readCapabilityProfile,
@@ -350,9 +351,10 @@ function redactInspectionSecrets(
   inspection: CredentialInspectionResult,
   credentials: Record<string, unknown>
 ): CredentialInspectionResult {
+  const grant = credentials.vkIdGrant as VkIdGrant | undefined;
   const secrets = [...new Set(
     ['botToken', 'accessToken', 'uploadAccessToken', 'refreshToken', 'clientSecret', 'apiKey']
-      .map((key) => credentials[key])
+      .map((key) => credentials[key]).concat([grant?.refreshToken, grant?.deviceId])
       .filter((value): value is string => typeof value === 'string' && value.length > 0)
   )];
   const fragments = [...new Set(secrets.flatMap((secret) => {
@@ -592,7 +594,15 @@ export async function replaceAndCheckSocialAccount(input: {
 }
 
 export async function recheckSocialAccount(accountId: string): Promise<SocialCredentialResult> {
-  const before = accountRow(accountId);
+  const original = accountRow(accountId);
+  if (original.platform === 'vk') {
+    const current = decryptJson<Record<string, unknown>>(original.credentials_encrypted);
+    if (needsVkIdRefresh(current)) {
+      await refreshVkIdAccount(accountId, original.credentials_encrypted);
+      return { account: accountView(accountRow(accountId)), capabilityProfile: readCapabilityProfile(accountId) };
+    }
+  }
+  const before = original;
   const previousProfile = readCapabilityProfile(accountId);
   const credentials = decryptJson<Record<string, unknown>>(before.credentials_encrypted);
   const inspection = redactInspectionSecrets(await credentialInspector(before.platform, credentials), credentials);
@@ -716,4 +726,153 @@ export async function attachVkOauthUploader(input: {
     });
   }).immediate();
   return { videoReady: checked.videoPublishReady === true };
+}
+
+/** This metadata is internal and never accepted by normalizeCredentials from the HTTP API. */
+export function vkIdAccountVersions(): string {
+  return JSON.stringify(db.prepare("SELECT id,credential_version,enabled FROM social_accounts WHERE platform='vk' ORDER BY id").all());
+}
+
+export function checkVkIdUploader(accountId: string, groupId: string): void {
+  const row = accountRow(accountId);
+  const raw = decryptJson<Record<string, unknown>>(row.credentials_encrypted);
+  if (row.platform !== 'vk' || raw.authKind !== 'COMMUNITY' || String(raw.groupId) !== groupId) {
+    throw new VkIdError('VK_ID_OWNER');
+  }
+}
+
+type VkIdWall = { destinationKind: 'PERSONAL' | 'COMMUNITY'; groupId?: string; name: string };
+type VkIdWrite = { tokens: VkIdTokens; wall: VkIdWall; uploaderId?: string; versions?: string; renewal?: SocialAccountRow };
+
+async function resolveManagedGroup(groupId: string, accessToken: string): Promise<string> {
+  const ref = normalizeVkCommunityReference(groupId);
+  const numeric = /^(?:-?|club|public|event)\d+$/i.test(ref);
+  const requested = numeric ? normalizeVkCommunityId(ref) : ref;
+  const data = await vkCall('groups.getById', { access_token: accessToken, v: '5.199', group_id: requested, fields: 'screen_name' });
+  const group = Array.isArray(data) ? data[0] : data?.groups?.[0] ?? data?.items?.[0];
+  if (!group?.id || (numeric ? String(group.id) !== requested : String(group.screen_name).toLowerCase() !== requested.toLowerCase())
+      || !(group.admin_level != null ? Number(group.admin_level) >= 2 : group.is_admin === 1 || group.is_admin === true)) {
+    throw new VkIdError('VK_ID_OWNER');
+  }
+  return normalizeVkCommunityId(group.id);
+}
+
+// Both the callback and token rotation re-inspect the exact wall before committing.
+// An existing GROUP retains its identity, credentials, name, activation and projects.
+export async function saveVkIdAccess(input: VkIdWrite): Promise<{ credentials: Record<string, unknown>; video: boolean; uploader: boolean }> {
+  const { tokens, wall, uploaderId, renewal } = input;
+  const { grant, accessToken, scopes } = tokens;
+  const community = wall.destinationKind === 'COMMUNITY';
+  const assertFresh = () => {
+    if (renewal) requireSameCredentialVersion(renewal.id, renewal);
+    else if (input.versions !== vkIdAccountVersions()) throw new VkIdError('VK_ID_CONFLICT');
+  };
+  assertFresh();
+  if (scopes.length && !scopes.includes('photos')) throw new VkIdError('VK_ID_PHOTOS');
+  const destId = community ? await resolveManagedGroup(wall.groupId || '', accessToken) : grant.userId;
+  assertFresh();
+  const matching = (db.prepare("SELECT id FROM social_accounts WHERE platform='vk'").all() as { id: string }[])
+    .filter(({ id }) => {
+      const raw = decryptJson<Record<string, unknown>>(accountRow(id).credentials_encrypted);
+      try {
+        const dest = resolveVkDestination(raw);
+        return dest.kind === wall.destinationKind && dest.id === destId;
+      } catch { return false; }
+    });
+  if (matching.length > 1 || (uploaderId && matching[0]?.id !== uploaderId) || (renewal && matching[0]?.id !== renewal.id)) {
+    throw new VkIdError('VK_ID_CONFLICT');
+  }
+  const before = matching[0] ? accountRow(matching[0].id) : null;
+  const stored = before ? decryptJson<Record<string, unknown>>(before.credentials_encrypted) : null;
+  const uploader = community && stored?.authKind === 'COMMUNITY';
+  const oldGrant = stored?.vkIdGrant as VkIdGrant | undefined;
+  if ((uploaderId && !uploader) || (stored && !uploader && stored.authKind !== 'USER')
+      || (oldGrant && oldGrant.userId !== grant.userId)
+      || (uploader && stored?.uploadUserId && stored.uploadUserId !== grant.userId)) {
+    throw new VkIdError('VK_ID_OWNER');
+  }
+  if (!uploader && scopes.length && !scopes.includes('wall')) throw new VkIdError('VK_ID_WALL');
+  const raw = normalizeCredentials('vk', uploader
+    ? { ...stored, uploadAccessToken: accessToken }
+    : { accessToken, apiVersion: '5.199', destinationKind: wall.destinationKind,
+        ...(community ? { groupId: destId } : { userId: destId }) });
+  const inspected = redactInspectionSecrets(await credentialInspector('vk', raw), { ...raw, vkIdGrant: grant });
+  const profile = profileInput('vk', inspected);
+  const built = buildCapabilityProfile(profile);
+  const checked = verifiedPublisherCredentials('vk', raw, inspected, built);
+  if (inspected.destination?.id !== destId || inspected.destination.kind !== wall.destinationKind
+    || (uploader ? checked.authKind !== 'COMMUNITY' || !checked.textPublishReady
+      : checked.authKind !== 'USER' || inspected.credential.ownerId !== grant.userId)) {
+    throw new VkIdError('VK_ID_OWNER');
+  }
+  if (!uploader && !scopes.length) {
+    const mask = inspected.credential.declaredPermissions?.find(value => value.startsWith('permission_mask:'));
+    if (!(Number(mask?.split(':')[1]) & 8192)) throw new VkIdError('VK_ID_WALL');
+  }
+  const ready = built.semantic.publicationReadiness;
+  if (ready.IMAGE.state !== 'READY' || ready.CAROUSEL.state !== 'READY' ||
+      (uploader && (!checked.photoPublishReady || checked.uploadUserId !== grant.userId))) {
+    throw new VkIdError('VK_ID_PHOTOS');
+  }
+  const video = ready.VIDEO.state === 'READY';
+  const previousVideo = before && readCapabilityProfile(before.id).semantic?.publicationReadiness.VIDEO.state === 'READY';
+  if (((previousVideo || stored?.videoPublishReady) && !video)
+    || (uploader && video && checked.videoUploadUserId !== grant.userId)) throw new VkIdError('VK_ID_CONSENT');
+  const credentials = { ...checked, vkIdGrant: grant };
+  const encrypted = encryptJson(credentials);
+  const accountId = before?.id || id('acc');
+  const metadata = checkFailureMetadata(built, inspected);
+  db.transaction(() => {
+    assertFresh();
+    if (before) {
+      requireSameCredentialVersion(accountId, before);
+      if (!renewal) requireNoPendingPublications(before);
+      replaceSocialAccountCredentials(accountId, encrypted);
+    } else {
+      const now = nowIso();
+      db.prepare(`INSERT INTO social_accounts
+        (id,platform,name,credentials_encrypted,enabled,credential_version,created_at,updated_at)
+        VALUES (?,'vk',?,?,0,1,?,?)`).run(accountId, wall.name, encrypted, now, now);
+    }
+    const capability = saveCapabilityProfile(accountId, {
+      ...profile, lastCheckCode: metadata.code, lastCheckMessage: metadata.message
+    });
+    if (!before) persistNewAccountEnabled(accountId, hasReadyImplementedFormat('vk', capability));
+  }).immediate();
+  return { credentials, video, uploader };
+}
+
+export function needsVkIdRefresh(credentials: Record<string, unknown>): boolean {
+  const grant = credentials.vkIdGrant as VkIdGrant | undefined;
+  return !!grant && (!Number.isSafeInteger(grant.expiresAt) || grant.expiresAt <= Date.now() + 120_000);
+}
+
+// VK rotates refresh tokens. Concurrent jobs for a single credential share one exchange.
+const renewing = new Map<string, { encrypted: string; operation: Promise<Record<string, unknown>> }>();
+export async function refreshVkIdAccount(accountId: string, encrypted: string): Promise<Record<string, unknown>> {
+  const active = renewing.get(accountId);
+  if (active) {
+    if (active.encrypted !== encrypted) throw new VkIdError('VK_ID_CONFLICT');
+    return active.operation;
+  }
+  const before = accountRow(accountId);
+  if (before.platform !== 'vk' || before.credentials_encrypted !== encrypted) throw new VkIdError('VK_ID_CONFLICT');
+  const stored = decryptJson<Record<string, unknown>>(encrypted);
+  if (!needsVkIdRefresh(stored)) return stored;
+  const grant = stored.vkIdGrant as VkIdGrant;
+  const operation = (async () => {
+    const dest = resolveVkDestination(stored);
+    if (dest.kind === 'PERSONAL' && grant.userId !== dest.id) throw new VkIdError('VK_ID_OWNER');
+    const tokens = await renewVkId(grant);
+    const saved = await saveVkIdAccess({
+      renewal: before, tokens,
+      wall: { destinationKind: dest.kind, groupId: dest.kind === 'COMMUNITY' ? dest.id : undefined, name: before.name }
+    });
+    return saved.credentials;
+  })().catch(error => {
+    if (error instanceof VkIdError && error.reason !== 'VK_ID_EXCHANGE') throw error;
+    throw new VkIdError('VK_ID_REFRESH');
+  });
+  renewing.set(accountId, { encrypted, operation });
+  try { return await operation; } finally { renewing.delete(accountId); }
 }

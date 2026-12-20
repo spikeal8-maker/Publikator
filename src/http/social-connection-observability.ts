@@ -1,3 +1,4 @@
+import { vkIdErrors } from '../platforms/vk-id.js';
 import type { FastifyInstance } from 'fastify';
 import { decryptJson } from '../crypto.js';
 import { db, event, id } from '../db.js';
@@ -12,6 +13,7 @@ const PRIVATE_FIELDS = new Set([
   'credentialsencrypted', 'credentials', 'idtoken', 'oauthcode', 'authorizationcode', 'secret'
 ]);
 const SAFE_REASONS: Record<string, string> = {
+  ...vkIdErrors,
   INVALID_INPUT: 'Не заполнены или некорректны поля подключения. Проверьте ключ и назначение.',
   CREDENTIAL_REJECTED: 'Площадка отклонила ключ: ключ недействителен или срок его действия истёк. Проверьте разрешения.',
   IP_RESTRICTED: 'VK отклонил ключ: он привязан к другому IP-адресу. Проверьте разрешённый IP для этого ключа.',

@@ -880,7 +880,7 @@ async function inspectVk(credentials: Record<string, unknown>): Promise<Credenti
     methods.push(method(
       'groups.getTokenPermissions',
       wrongType ? 'NOT_SUPPORTED_FOR_CREDENTIAL_TYPE' : failed.state,
-      failed.reason,
+      wrongType ? 'Проверка ключа сообщества недоступна для этого типа авторизации.' : failed.reason,
       'vk',
       failed.machineCode
     ));

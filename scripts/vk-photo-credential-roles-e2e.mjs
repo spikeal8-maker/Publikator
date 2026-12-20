@@ -16,11 +16,21 @@ migrate();
 const app = await buildApp();
 const originalFetch = globalThis.fetch;
 const primary = 'fixture-wall-group-secret';
-const secondary = 'fixture-photo-user-secret';
+let secondary = 'fixture-photo-user-secret';
+let refreshes = 0;
 const calls = [];
 let helperAllowed = true;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input);
+  if (url.startsWith('https://id.vk.ru/oauth2/auth?')) {
+    const params = new URL(url).searchParams;
+    const renewal = params.get('grant_type') === 'refresh_token';
+    if (renewal) refreshes++;
+    assert.equal(init.body.get(renewal ? 'refresh_token' : 'code'),renewal ? 'fixture-renewal' : 'fixture-code');
+    secondary = renewal ? 'fixture-renewed-user' : 'fixture-fresh-user';
+    return Response.json({ access_token: secondary, refresh_token: renewal ? 'fixture-next' : 'fixture-renewal',
+      user_id:20401871, expires_in:renewal ? 3600 : 60, state:params.get('state'), scope:'photos groups' });
+  }
   if (url === 'https://pu.vk.com/photo-fixture-upload') {
     assert.ok(init.body instanceof FormData);
     assert.ok(init.body.get('photo'));
@@ -37,6 +47,10 @@ globalThis.fetch = async (input, init = {}) => {
     return Response.json({ response: { permissions: [{ name: 'wall' }] } });
   }
   if (method === 'groups.getById') {
+    if (token === secondary) {
+      assert.equal(params.get('group_id'), '67890');
+      return Response.json({response:{groups:[{id:67890,admin_level:3,is_admin:1}]}});
+    }
     assert.equal(token, primary);
     assert.equal(params.has('group_id'), false);
     return Response.json({ response: { groups: [{ id: 67890, name: 'Paired community', screen_name: 'club67890' }] } });
@@ -129,6 +143,31 @@ try {
   assert.equal(inspected.publicationEvidence.IMAGE.state, 'CONFIRMED');
   assert.equal(calls.some(item => ['binaryUpload', 'photos.saveWallPhoto', 'wall.post'].includes(item.method)), false);
 
+  // Use the normal uploader dialog. No secret field should leave the page at login.
+  process.env.VK_ID_CLIENT_ID = '12345678';
+  await page.locator('.operator-vk-upload-key').click();
+  await upload.locator('input[name="uploadAccessToken"]').fill('manual-must-not-be-sent');
+  await upload.locator('.operator-vk-id-setup summary').click();
+  await page.waitForFunction(() => document.querySelector('.operator-vk-id-setup input')?.readOnly === true);
+  assert.equal(await upload.getByLabel('ID приложения VK ID').inputValue(), '12345678');
+  await page.route('https://id.vk.ru/authorize**', route => route.fulfill({
+    status:200,contentType:'text/html',body:'<h1>VK ID</h1>'
+  }));
+  const directRequest = page.waitForRequest(r=>new URL(r.url()).pathname==='/api/vk/id/start');
+  await upload.getByRole('button',{name:'Подключить через VK'}).click();
+  const sent = (await directRequest).postDataJSON();
+  assert.equal(sent.uploaderId,account.id);
+  assert.equal(sent.groupId,'67890');
+  assert.ok(!JSON.stringify(sent).includes('manual-must-not-be-sent'));
+  await page.waitForURL('https://id.vk.ru/authorize**');
+  const auth = new URL(page.url());
+  assert.equal(auth.searchParams.get('scope'),'photos groups');
+  assert.equal(auth.searchParams.get('code_challenge_method'),'S256');
+  const done = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/vk/oauth/result');
+  await page.goto('http://127.0.0.1:18095/api/vk/oauth/callback?code=fixture-code&device_id=fixture-device&state='+auth.searchParams.get('state'));
+  const consent = await (await done).json();
+  assert.equal(consent.ok,true,JSON.stringify(consent));
+  assert.equal(refreshes,0);
   await page.goto('http://127.0.0.1:18095/content');
   await page.locator('#quick-new-post').click();
   await page.locator('#qc-text').fill('Photo with separate roles\nPhoto-role acceptance through the ordinary editor');
@@ -156,6 +195,10 @@ try {
   await form.waitFor({ state: 'detached' });
   const post = db.prepare('SELECT * FROM posts WHERE title=?').get('Photo with separate roles');
   assert.equal(post.status, 'PUBLISHED');
+  assert.equal(refreshes,1);
+  const updated = decryptJson(db.prepare('SELECT credentials_encrypted FROM social_accounts WHERE id=?').get(account.id).credentials_encrypted);
+  assert.equal(updated.uploadAccessToken,'fixture-renewed-user');
+  assert.equal(updated.accessToken,primary);
   assert.equal(calls.filter(item => item.method === 'wall.post').length, 1);
   assert.equal(calls.filter(item => item.method === 'binaryUpload').length, 1);
   assert.equal(calls.filter(item => item.method === 'photos.saveWallPhoto').length, 1);
@@ -176,7 +219,7 @@ try {
   assert.equal(service.json().capabilityProfile.semantic.publicationReadiness.IMAGE.state, 'SETUP_REQUIRED');
 
   const media = db.prepare('SELECT * FROM media WHERE post_id=?').all(post.id);
-  const direct = { postId: post.id, title: post.title, text: post.body, media, publicMediaUrls: [], credentials,
+  const direct = { postId: post.id, title: post.title, text: post.body, media, publicMediaUrls: [], credentials: updated,
     publicationKind: 'FEED', contentFormat: 'IMAGE' };
   assert.throws(() => vkPublisher.validate({ ...direct, credentials: partial }), /пользовательский ключ/);
   assert.throws(() => vkPublisher.validate({ ...direct, publicationKind: 'STORY' }), /ленте/);

@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { getVkOauthAuthorizationConfig } from '../config.js';
-import { decryptJson } from '../crypto.js';
+import { decryptJson, verifySessionToken } from '../crypto.js';
+import { adminMode, sessionAdmin, isLegacySessionRevoked } from '../admin-auth.js';
+import { exchangeVkIdCode, vkIdAuthorize, vkIdReturnUrl, VkIdError, vkIdErrors, type VkIdLogin } from '../platforms/vk-id.js';
+import { checkVkIdUploader, saveVkIdAccess, vkIdAccountVersions } from '../social-account-credentials.js';
 import { db } from '../db.js';
 import { testConnection } from '../platforms/connection-test.js';
 import { resolveVkDestination, type VkDestinationKind } from '../platforms/vk.js';
@@ -15,7 +18,10 @@ const VK_OAUTH_STATE_TTL_MS = 5 * 60 * 1000;
 const VK_OAUTH_RESULT_TTL_MS = 5 * 60 * 1000;
 
 type ConnectionRequest = { name: string; destinationKind: VkDestinationKind; groupId?: string };
-type PendingState = { expiresAt: number; connection: ConnectionRequest; versions: string };
+type PendingState = {
+  expiresAt: number; connection: ConnectionRequest; versions: string;
+  vkId?: { login: VkIdLogin; owner: string };
+};
 type OauthResult = { expiresAt: number; ok: boolean; message: string };
 const pendingStates = new Map<string, PendingState>();
 const results = new Map<string, OauthResult>();
@@ -34,11 +40,11 @@ function vkVersions(): string {
   return JSON.stringify(db.prepare("SELECT id,credential_version FROM social_accounts WHERE platform='vk' ORDER BY id").all());
 }
 
-function issueState(connection: ConnectionRequest, now = Date.now()): string {
+function issueState(connection: ConnectionRequest, vkId?: PendingState['vkId'], now = Date.now()): string {
   purgeExpired(now);
   let state = randomId();
   while (pendingStates.has(state)) state = randomId();
-  pendingStates.set(state, { expiresAt: now + VK_OAUTH_STATE_TTL_MS, connection, versions: vkVersions() });
+  pendingStates.set(state, { expiresAt: now + VK_OAUTH_STATE_TTL_MS, connection, vkId, versions: vkId ? vkIdAccountVersions() : vkVersions() });
   return state;
 }
 
@@ -132,7 +138,66 @@ async function saveVerifiedConnection(pending: PendingState, credentials: Record
   return { action: 'created', publishReady: checked.account.enabled };
 }
 
+function authorizedOwner(owner: string | undefined): owner is string {
+  return !!owner && (adminMode() === 'legacy'
+    ? verifySessionToken(owner) && !isLegacySessionRevoked(owner)
+    : !!sessionAdmin(owner));
+}
+
+const bindingPath = '/api/vk/oauth/callback';
+function vkIdCookie(state: string): string { return 'publikator_vk_' + state; }
+
 export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/vk/id/config', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const clientId = process.env.VK_ID_CLIENT_ID?.trim() || '';
+    if (clientId && !/^[1-9]\d{0,14}$/.test(clientId)) {
+      return reply.code(503).send({ error: 'Проверьте ID приложения VK ID на сервере.' });
+    }
+    return { clientId };
+  });
+
+  // A VK ID login is always an explicit operator action. The app ID is public.
+  // Use PUBLIC_BASE_URL only. Never take a callback, provider URL or scopes from the caller.
+  app.post('/api/vk/id/start', { logLevel: 'silent' }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const owner = request.cookies.publikator_session;
+    if (!authorizedOwner(owner)) return reply.code(401).send({ error: 'Требуется вход' });
+    let redirectUri: string;
+    try { redirectUri = vkIdReturnUrl(); } catch {
+      return reply.code(503).send({ error: 'Для входа через VK ID настройте PUBLIC_BASE_URL с HTTPS.' });
+    }
+    if (request.headers.origin && request.headers.origin !== new URL(redirectUri).origin) {
+      return reply.code(403).send({ error: 'Откройте «Соцсети» по основному адресу Публикатора.' });
+    }
+    const body = request.body as Record<string, unknown> | null;
+    if (!body || typeof body.clientId !== 'string' || !/^[1-9]\d{0,14}$/.test(body.clientId)) {
+      return reply.code(400).send({ error: 'Укажите числовой ID своего приложения VK ID.' });
+    }
+    const pinned = process.env.VK_ID_CLIENT_ID?.trim();
+    if (pinned && body.clientId !== pinned) {
+      return reply.code(409).send({ error: 'Приложение VK ID изменилось. Обновите страницу.' });
+    }
+    let connection: ConnectionRequest;
+    const uploaderId = typeof body.uploaderId === 'string' ? body.uploaderId : undefined;
+    try {
+      connection = connectionRequest(body);
+      if (uploaderId) checkVkIdUploader(uploaderId, connection.groupId || '');
+    } catch {
+      return reply.code(400).send({ error: 'Проверьте название и выбранную стену VK.' });
+    }
+    const login: VkIdLogin = {
+      clientId: body.clientId, redirectUri, binding: randomId(), verifier: randomId(),
+      uploaderId, video: body.video === true
+    };
+    const state = issueState(connection, { login, owner });
+    reply.setCookie(vkIdCookie(state), login.binding, {
+      path: bindingPath, httpOnly: true, sameSite: 'lax', secure: redirectUri.startsWith('https:'),
+      maxAge: VK_OAUTH_STATE_TTL_MS / 1000
+    });
+    return { authorizationUrl: vkIdAuthorize(login, state, connection.destinationKind === 'COMMUNITY') };
+  });
+
   app.get('/api/vk/oauth/start', async (request, reply) => {
     let oauthConfig;
     try {
@@ -164,10 +229,35 @@ export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void>
   // VK arrives from another site, so the Strict session cookie is intentionally
   // absent. The one-time state was issued only by the authenticated start route.
   app.get('/api/vk/oauth/callback', { logLevel: 'silent' }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer');
     const query = request.query as Record<string, unknown>;
     const state = typeof query.state === 'string' ? query.state : '';
     const pending = takeState(state);
     if (!pending) return reply.code(400).send({ error: 'VK: срок авторизации истёк или ссылка уже использована' });
+    if (pending.vkId) {
+      const { login, owner } = pending.vkId;
+      const cookie = vkIdCookie(state);
+      reply.clearCookie(cookie, { path: bindingPath });
+      if (request.cookies[cookie] !== login.binding || !authorizedOwner(owner)) {
+        return reply.code(400).send({ error: 'Повторите вход через VK ID в исходном браузере.' });
+      }
+      if (query.error) return finish(reply, false, vkIdErrors.VK_ID_CONSENT);
+      const pinned = process.env.VK_ID_CLIENT_ID?.trim();
+      if (pinned && login.clientId !== pinned) return finish(reply, false, vkIdErrors.VK_ID_CONFLICT);
+      try {
+        const tokens = await exchangeVkIdCode(login, query.code, query.device_id, state);
+        if (!authorizedOwner(owner)) throw new VkIdError('VK_ID_CONFLICT');
+        const saved = await saveVkIdAccess({
+          tokens, wall: pending.connection, uploaderId: login.uploaderId, versions: pending.versions
+        });
+        const media = saved.video ? 'фото и видео' : 'фото';
+        return finish(reply, true, 'VK ID подключён. Проверена подготовка ' + media + '.' +
+          (login.video && !saved.video ? ' Доступ к видео не подтверждён.' : '') +
+          (saved.uploader ? ' Основной ключ сообщества сохранён.' : '') + ' Запись на стену не отправлялась.');
+      } catch (error) {
+        return finish(reply, false, error instanceof VkIdError ? error.message : vkIdErrors.VK_ID_CONFLICT);
+      }
+    }
     if (query.error) return finish(reply, false, 'VK: доступ не предоставлен. Разрешите приложению публикацию и повторите подключение.');
     const code = typeof query.code === 'string' ? query.code : '';
     if (!code || code.length > 2000) return finish(reply, false, 'VK: не получен код авторизации.');
@@ -220,6 +310,7 @@ export async function registerVkOauthRoutes(app: FastifyInstance): Promise<void>
   });
 
   app.get('/api/vk/oauth/result', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const ticket = String((request.query as Record<string, unknown>).ticket || '');
     const result = results.get(ticket);
     results.delete(ticket);
