@@ -145,7 +145,7 @@ export async function openQuickComposer(options = {}) {
         '<section class="qc-editor">' +
           '<div id="qc-kind" role="group" aria-label="Куда отправить материал">' +
             '<button type="button" id="qc-feed" aria-pressed="true">Пост</button>' +
-            '<button type="button" id="qc-story" aria-pressed="false">История VK</button></div>' +
+            '<button type="button" id="qc-story" aria-pressed="false">История VK</button></div><button type="button" class="secondary" id="qc-story-export">Истории Telegram и MAX · 9:16</button>' +
           '<p id="qc-story-tip" class="qc-muted" hidden></p>' +
           '<label class="qc-label" for="qc-text">Текст публикации</label>' +
           '<textarea id="qc-text" rows="8" placeholder="Напишите текст или добавьте фото и видео ниже." autofocus></textarea>' +
@@ -309,6 +309,12 @@ export async function openQuickComposer(options = {}) {
       refreshPreview();
     }
     root.querySelector('#qc-feed').onclick = () => chooseKind(false);
+    root.querySelector('#qc-story-export').onclick = async () => {
+      try {
+        const { openStoryExport } = await import('./story-export.js');
+        if (root.isConnected) openStoryExport(state.accounts);
+      } catch { setStatus('Не удалось открыть редактор историй. Обновите страницу.', true); }
+    };
     root.querySelector('#qc-story').onclick = () => chooseKind(true);
     function closeTargetPicker() {
       if (!targetPicker?.classList.contains('is-open')) return;
