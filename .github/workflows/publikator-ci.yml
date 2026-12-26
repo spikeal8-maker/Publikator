@@ -387,6 +387,9 @@ jobs:
       - name: Editorial state and immutable revision concurrency
         run: node scripts/state-concurrency-m1-e2e.mjs
 
+      - name: STORY-EXPORT-001 local vertical photo and video export in Chrome
+        run: node scripts/story-export-e2e.mjs
+
       - name: MAX channel post handoff for Android stories
         run: node scripts/max-story-handoff-e2e.mjs
 

@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { chromium } from 'playwright-core';
+import sharp from 'sharp';
+const tmp=await mkdtemp(join(tmpdir(),'stories-'));
+const js=await readFile(new URL('../public/story-export.js',import.meta.url),'utf8');
+const b=await chromium.launch({channel:'chrome',headless:true});
+try {
+ const p=await b.newPage({viewport:{width:360,height:720}});
+ const requests=[];
+ await p.route('https://stories.invalid/**',r=>{
+   const url=r.request().url();
+   requests.push(url);
+   return url.endsWith('.js')?r.fulfill({contentType:'text/javascript',body:js}):r.fulfill({contentType:'text/html',body:'<script type="module">import {openStoryExport} from "/story-export.js";openStoryExport([{enabled:true,id:"a",platform:"max",name:"Канал"}])</script>'});
+ });
+ await p.goto('https://stories.invalid/');
+ const file=p.locator('input'), save=p.locator('[data-save]');
+ const img=await sharp({create:{width:640,height:360,channels:3,background:'#cc5500'}}).png().toBuffer();
+ await file.setInputFiles({name:'x.png',buffer:img,mimeType:'image/png'});
+ await save.waitFor();
+ const photo=await p.evaluate(async()=>{
+  const blob=await (await fetch(document.querySelector('a').href)).blob();
+  const bitmap=await createImageBitmap(blob); return [bitmap.width,bitmap.height,blob.type];
+ });
+ assert.deepEqual(photo,[1080,1920,'image/jpeg']);
+ assert.equal(await save.getAttribute('download'),'telegram-profile-story.jpg');
+ await p.selectOption('[data-platform]','max');
+ await p.selectOption('[data-dest]','a');
+ assert.equal(await save.getAttribute('download'),'max-channel-story.jpg');
+ await file.setInputFiles({name:'bad.mp4',buffer:Buffer.from('bad'),mimeType:'video/mp4'});
+ await p.getByText(/Браузер не открыл/).waitFor();
+ assert.equal(await save.isVisible(),false);
+ const src=join(tmp,'src.mp4');
+ execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','color=blue:s=640x360:r=25','-f','lavfi','-i','sine=frequency=400','-t','1.8','-c:v','libx264','-c:a','aac',src]);
+ await file.setInputFiles(src);
+ await p.locator('[data-render]').click();
+ await Promise.race([save.waitFor(),p.getByText(/Не удалось|Выберите готовый|Для преобразования/).waitFor().then(()=>{throw Error('encode failed')})]);
+ const [download]=await Promise.all([p.waitForEvent('download'),save.click()]);
+ const output=join(tmp,'out.mp4');await download.saveAs(output);
+ const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',output]));
+ assert.ok(streams.some(s=>s.width===1080 && s.height===1920 && s.codec_name==='h264'));
+ assert.ok(streams.some(s=>s.codec_type==='audio'));
+ await p.keyboard.press('Escape');
+ await p.locator('dialog').waitFor({state:'detached'});
+ assert.ok(requests.every(u=>u==='https://stories.invalid/'||u==='https://stories.invalid/story-export.js'));
+ console.log('STORY-EXPORT-001 PASS');
+} finally {await b.close();await rm(tmp,{recursive:true,force:true});}
