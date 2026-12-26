@@ -41,7 +41,8 @@ try {
  const [download]=await Promise.all([p.waitForEvent('download'),save.click()]);
  const output=join(tmp,'out.mp4');await download.saveAs(output);
  const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',output]));
- assert.ok(streams.some(s=>s.width===1080 && s.height===1920 && s.codec_name==='h264'));
+ assert.ok(streams.some(s=>s.width===1080 && s.height===1920 && ['h264','vp9'].includes(s.codec_name)),JSON.stringify(streams.map(s=>[s.codec_name,s.width,s.height])));
+ if(streams.some(s=>s.codec_name==='vp9'))assert.match(await p.locator('[role=status]').innerText(),/кодек/);
  assert.ok(streams.some(s=>s.codec_type==='audio'));
  await p.keyboard.press('Escape');
  await p.locator('dialog').waitFor({state:'detached'});

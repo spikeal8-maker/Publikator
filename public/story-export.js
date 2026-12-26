@@ -11,7 +11,8 @@ function paint(canvas, source, crop) {
 }
 
 async function movie(video, canvas, crop, signal) {
-  const mimeType = ['video/mp4;codecs=avc1.42E028,mp4a.40.2','video/mp4'].find(
+  const mimeType = ['video/mp4;codecs=avc1.42E028,mp4a.40.2','video/mp4;codecs=avc1.4D0028,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a.40.2','video/mp4;codecs=avc1,opus','video/mp4;codecs=vp9,opus'].find(
     type => window.MediaRecorder?.isTypeSupported(type));
   if (!mimeType || !video.captureStream || !canvas.captureStream)
     throw Error('Для преобразования видео откройте редактор в Chrome или выберите MP4 1080 × 1920.');
@@ -40,7 +41,7 @@ async function movie(video, canvas, crop, signal) {
       watchdog = setTimeout(()=>reject(Error('Видео не завершилось. Повторите в активной вкладке.')),video.duration*1000+10000);
     });
     if(!blob.size) throw Error('Видео пустое.');
-    return blob;
+    return {blob, compatibility: !recorder.mimeType.includes('avc1') || !recorder.mimeType.includes('mp4a')};
   } finally {
     clearInterval(timer); clearTimeout(watchdog);
     video.pause();
@@ -160,7 +161,10 @@ export function openStoryExport(accounts = []) {
         status.textContent='Подготовка видео… Оставьте вкладку активной.';
         try{
           const data=await movie(v,canvas,crop,controller.signal);
-          if(id===generation)finish(data);
+          if(id===generation){
+            finish(data.blob);
+            if(data.compatibility) status.textContent='MP4 1080 × 1920. Браузер использовал альтернативный кодек. Проверьте звук и воспроизведение в приложении перед публикацией.';
+          }
         }catch(e){fail(e);}
         finally{if(id===generation)file.disabled=fit.disabled=false;}
       };
