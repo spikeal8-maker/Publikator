@@ -84,7 +84,8 @@ try{
     const res=await response;
     assert.equal(res.status(),201,await res.text());
     const {id}=await res.json();
-    await page.locator('[data-calendar-post="'+id+'"]').first().waitFor();
+    await page.locator('[data-calendar-selected-post="'+id+'"]').waitFor();
+    assert.equal(await page.locator('[data-calendar-post="'+id+'"]').count(),1);
     const post=db.prepare('select * from posts where id=?').get(id);
     assert.equal(post.scheduled_at_utc,'2028-01-10T07:00:00.000Z');
     assert.equal(post.status,'DRAFT');
