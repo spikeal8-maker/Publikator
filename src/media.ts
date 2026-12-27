@@ -173,6 +173,8 @@ export async function saveVideoVersioned(
   let videoAbsolutePath: string | null = null;
   let posterAbsolutePath: string | null = null;
   try {
+    const personal = Boolean(db.prepare("SELECT 1 FROM posts WHERE id=? AND source_type='max-personal-story'").get(postId));
+    if (personal && preparedVideo.width * 16 !== preparedVideo.height * 9) throw new Error('Для истории MAX нужно видео 9:16.');
     const posterPrepared = await prepareImage(preparedVideo.posterData);
     const videoId = id('med');
     const posterId = id('med');
@@ -233,7 +235,8 @@ export async function saveVideoVersioned(
       db.prepare("UPDATE content_media SET role='video',updated_at=? WHERE post_id=? AND media_id=?").run(createdAt, postId, videoId);
       db.prepare("UPDATE content_media SET role='poster',updated_at=? WHERE post_id=? AND media_id=?")
         .run(createdAt, postId, posterId);
-      db.prepare("UPDATE posts SET publication_kind='FEED' WHERE id=?").run(postId);
+      if (personal) db.prepare("UPDATE posts SET publication_kind='STORY',content_format='VERTICAL_VIDEO' WHERE id=?").run(postId);
+      else db.prepare("UPDATE posts SET publication_kind='FEED' WHERE id=?").run(postId);
       syncImageContentFormat(postId);
       return {
         media: db.prepare('SELECT * FROM media WHERE id=?').get(videoId) as MediaRow,

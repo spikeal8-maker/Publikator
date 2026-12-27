@@ -1,0 +1,10 @@
+dialog.max-personal{width:min(420px,94vw);max-height:92dvh;overflow:auto;padding:20px;border:1px solid #d5deed;border-radius:16px;background:white;color:#162338;box-shadow:0 12px 64px #16233833}
+.max-personal::backdrop{background:#10182770}
+.max-personal header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.max-personal form,.max-personal label{display:grid;gap:8px;min-width:0}
+.max-personal input,.max-personal select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.max-personal small,.max-personal [role=status]{color:#475873;line-height:1.45}
+.max-personal [role=status]:empty,.max-personal [hidden]{display:none}
+.max-personal a{display:block;margin-top:12px}
+.max-personal>img{display:block;margin:12px auto;max-width:100%;height:auto}
+.max-personal [data-preview]>*{display:block;margin:auto;aspect-ratio:9/16;width:min(144px,36vw);object-fit:contain;background:#101827;border-radius:10px}

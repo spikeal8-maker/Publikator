@@ -1,3 +1,5 @@
+import { registerPersonalLogin } from './http/max-personal-login.js';
+import { registerPersonalDraft } from './http/max-personal-draft.js';
 import fs from 'node:fs';
 import { createOwnerTools } from './owner-tools.js';
 import { registerOwnerAssistant } from './http/owner-assistant.js';
@@ -87,6 +89,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerVideoMediaRoutes(app);
   await registerEditorialLifecycleRoutes(app);
   await registerCalendarRoutes(app);
+  registerPersonalLogin(app);
+  registerPersonalDraft(app);
   await registerContentLibraryRoutes(app);
   await registerRevisionHistoryRoutes(app);
   await registerTemplateRoutes(app);
