@@ -151,6 +151,11 @@ function claimTarget(targetId: string, revisionId: string): boolean {
   return claimed.changes === 1;
 }
 
+function assertNotPersonalDraft(postId:string) {
+  if(db.prepare("SELECT 1 FROM posts WHERE id=? AND source_type='max-personal-story'").get(postId))
+    throw new Error('Личная история MAX сохранена как черновик. Отправка отключена.');
+}
+
 export function ensureTargets(postId: string): void {
   // A project default must never add a new recipient to an explicit story.
   if (db.prepare("SELECT 1 FROM posts WHERE id=? AND publication_kind='STORY'").get(postId)) return;
@@ -283,6 +288,7 @@ function assertCompilationPublishable(input: PublishInput): void {
 
 export function preflightRevision(revisionId: string): PreflightResult {
   const revision = getContentRevision(revisionId);
+  assertNotPersonalDraft(revision.post_id);
   const issues: PreflightIssue[] = [];
   for (const snapshot of revisionTargets(revision).filter((target) => target.enabled)) {
     const target = revisionTargetRow(snapshot.targetId);
@@ -406,6 +412,7 @@ async function executeStorySequence(target: PublishTargetRow, revision: ContentR
 async function publishTargetInternal(targetId: string, forcedRevisionId?: string): Promise<void> {
   const target = revisionTargetRow(targetId);
   if (!target) throw new Error('Цель публикации не найдена');
+  assertNotPersonalDraft(target.post_id);
   if (!target.enabled || !target.account_enabled || !CLAIMABLE_TARGET_STATES.includes(target.state)) return;
 
   const post = db.prepare('SELECT ready_revision_id FROM posts WHERE id=?').get(target.post_id) as { ready_revision_id: string | null } | undefined;
@@ -664,6 +671,7 @@ export async function continuePublicationSequence(targetId: string): Promise<{ p
 }
 
 export async function publishPost(postId: string): Promise<void> {
+  assertNotPersonalDraft(postId);
   const releasePublication = beginPublicationActivity();
   try {
     const post = db.prepare('SELECT status,editorial_stage,content_version,ready_revision_id FROM posts WHERE id=?')
