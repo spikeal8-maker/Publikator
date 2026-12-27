@@ -56,7 +56,7 @@ function rangeTitle(range){
   if(calendarMode==='day')return fmt.format(calendarAnchor);
   return `${fmt.format(range.start)} — ${fmt.format(addDays(range.end,-1))}`;
 }
-function platformLabel(item){const labels={telegram:'Telegram',vk:'VK',max:'MAX',instagram:'Instagram'};return (item.platforms||[]).map(p=>labels[p]||p).join(' · ')||'Площадки не выбраны';}
+function platformLabel(item){if(item.source_type==='max-personal-story')return 'Личный MAX · без отправки';const labels={telegram:'Telegram',vk:'VK',max:'MAX',instagram:'Instagram'};return (item.platforms||[]).map(p=>labels[p]||p).join(' · ')||'Площадки не выбраны';}
 function calendarHelp(){return '<details class="calendar-help"><summary aria-label="Как пользоваться календарём">i</summary><div><strong>План публикаций</strong><p>Месяц: выберите дату — все материалы дня появятся ниже. Цветные точки — площадки: голубой Telegram, синий VK, фиолетовый MAX, розовый Instagram. Счётчик «публ.» рядом с датой показывает количество материалов, а не количество отправок. Один материал для двух площадок считается один раз. В настольном месяце видны первые два материала; «Ещё N» открывает весь день. Полоса слева у строки показывает состояние: зелёная — опубликовано, жёлтая — готово, красная — проблема, серая — черновик. Нажмите карточку, чтобы открыть подробности и доступные действия.</p><p>Неделя и День: точное время показано по часам. Нажмите пустой час, чтобы создать публикацию. На узком экране недельную сетку можно прокручивать внутри календаря.</p><p>«Изменить время» позволяет перенести материал без перетаскивания. При переносе сохраняется проверка версии; уже отправленные материалы менять нельзя.</p><p>Очередь показана отдельно: у этих материалов нет точного времени. Перенос из очереди в час требует подтверждения. Наличие материала в плане не означает готовность к автоматической отправке.</p><p>Часовой пояс: '+calEsc(CALENDAR_DISPLAY_TIMEZONE)+'. При изменении времени учитывается часовой пояс самой публикации.</p></div></details>';}
 function platformDots(items){const colors={telegram:'#269edb',vk:'#4767ed',max:'#8b5cf6',instagram:'#db4c90'};return [...new Set(items.flatMap(i=>i.platforms||[]))].map(p=>'<i style="background:'+(colors[p]||'#94a3b8')+'" title="'+calEsc(platformLabel({platforms:[p]}))+'"></i>').join('');}
 function calendarCount(n){return n+' '+(n%10===1&&n%100!==11?'публикация':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'публикации':'публикаций');}
@@ -253,10 +253,20 @@ async function renderCalendar(){
   document.querySelectorAll('.nav').forEach(x=>x.classList.remove('active'));document.querySelector('#calendar-nav')?.classList.add('active');
   const generation=++calendarRenderGeneration;
   const range=rangeForMode();
-  view.innerHTML=`<div class="calendar-shell"><div class="calendar-toolbar"><div class="calendar-toolbar-group calendar-date-controls"><button type="button" id="calendar-prev" aria-label="Предыдущий период">‹</button><span class="calendar-range-title">${calEsc(rangeTitle(range))}</span><button type="button" id="calendar-next" aria-label="Следующий период">›</button><button type="button" id="calendar-today">Сегодня</button>${calendarHelp()}</div><div class="calendar-toolbar-group calendar-modes" role="group" aria-label="Вид календаря">${CALENDAR_MODES.map(mode=>`<button type="button" class="calendar-mode ${mode===calendarMode?'active':''}" data-calendar-mode="${mode}" aria-pressed="${mode===calendarMode}">${MODE_LABELS[mode]}</button>`).join('')}</div></div><div id="calendar-notice" class="calendar-notice hidden" role="status"></div><div id="calendar-content" class="calendar-empty">Загрузка…</div><div id="calendar-queue"></div></div>`;
+  view.innerHTML=`<div class="calendar-shell"><div class="calendar-toolbar"><div class="calendar-toolbar-group calendar-date-controls"><button type="button" id="calendar-prev" aria-label="Предыдущий период">‹</button><span class="calendar-range-title">${calEsc(rangeTitle(range))}</span><button type="button" id="calendar-next" aria-label="Следующий период">›</button><button type="button" id="calendar-today">Сегодня</button><button type="button" id="max-story-new">＋ История MAX</button>${calendarHelp()}</div><div class="calendar-toolbar-group calendar-modes" role="group" aria-label="Вид календаря">${CALENDAR_MODES.map(mode=>`<button type="button" class="calendar-mode ${mode===calendarMode?'active':''}" data-calendar-mode="${mode}" aria-pressed="${mode===calendarMode}">${MODE_LABELS[mode]}</button>`).join('')}</div></div><div id="calendar-notice" class="calendar-notice hidden" role="status"></div><div id="calendar-content" class="calendar-empty">Загрузка…</div><div id="calendar-queue"></div></div>`;
   setNotice(calendarNoticeMessage,calendarNoticeError);
   document.querySelector('#calendar-prev').onclick=()=>{moveAnchor(-1);renderCalendar().catch(showCalendarError);};
   document.querySelector('#calendar-next').onclick=()=>{moveAnchor(1);renderCalendar().catch(showCalendarError);};
+  document.querySelector('#max-story-new').onclick=async()=>{
+    const {storyDraft}=await import('./max-personal.js');
+    const day=calendarMode==='month'?calendarSelectedDay:isoDay(calendarAnchor);
+    storyDraft(day,exact=>{
+      calendarAnchor=new Date(exact);
+      calendarSelectedDay=isoDay(calendarAnchor);
+      setNotice('История MAX сохранена как черновик. Отправка отключена.');
+      renderCalendar().catch(showCalendarError);
+    });
+  };
   document.querySelector('#calendar-today').onclick=()=>{calendarAnchor=new Date();calendarSelectedDay=isoDay(calendarAnchor);renderCalendar().catch(showCalendarError);};
   document.querySelectorAll('[data-calendar-mode]').forEach(button=>button.addEventListener('click',()=>{calendarMode=button.dataset.calendarMode;renderCalendar().catch(showCalendarError);}));
   const data=await calApi(`/api/calendar?from=${encodeURIComponent(range.start.toISOString())}&to=${encodeURIComponent(range.end.toISOString())}`);

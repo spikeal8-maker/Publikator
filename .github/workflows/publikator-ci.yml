@@ -71,6 +71,9 @@ jobs:
       - name: MAX-STORY-DIRECT-001 offline QR and scheduled personal photo/video
         run: node --experimental-test-module-mocks scripts/max-story-offline-e2e.mjs
 
+      - name: MAX-STORY-CALENDAR-002 private login and calendar drafts
+        run: node scripts/max-personal-calendar-e2e.mjs
+
       - name: Frontend syntax
         shell: bash
         run: |

@@ -633,7 +633,7 @@ async function renderSocialsPage() {
     operatorView.innerHTML = `<div class="operator-page">
       <div class="operator-page-head"><div><h2>Соцсети</h2><p>Подключите площадку, проверьте токен и укажите конкретный канал, группу или чат. Для VK неполностью проверенный ключ можно сохранить только выключенным.</p></div></div>
       <div id="operator-oauth-banner"></div>
-      <div class="operator-platform-grid">${Object.entries(OPERATOR_PLATFORM).map(([key, meta]) => `<div class="operator-platform-card" data-platform="${key}"><strong>${meta.label}</strong><span>${meta.note}</span><button class="secondary operator-add-platform" type="button" data-platform="${key}">Подключить</button></div>`).join('')}</div>
+      <div class="operator-platform-grid">${Object.entries(OPERATOR_PLATFORM).map(([key, meta]) => `<div class="operator-platform-card" data-platform="${key}"><strong>${meta.label}</strong><span>${meta.note}</span><button class="secondary operator-add-platform" type="button" data-platform="${key}">Подключить</button>${key==='max'?'<button type="button" class="secondary" id="max-profile-login">Личный профиль · QR</button>':''}</div>`).join('')}</div>
       <div id="operator-social-connect"></div>
       <section class="operator-section"><h3>Подключённые площадки</h3><p>«Проверить» ничего не публикует: только подтверждает учётную запись и назначение.</p>
         <div class="operator-connection-list">${accounts.length ? accounts.map((account) => {
@@ -657,6 +657,7 @@ async function renderSocialsPage() {
       }
       history.replaceState({}, '', '/socials');
     }
+    operatorView.querySelector('#max-profile-login')?.addEventListener('click',async()=> (await import('./max-personal.js')).personalLogin());
     operatorView.querySelectorAll('.operator-add-platform').forEach((button) => button.addEventListener('click', () => renderSocialConnectForm(button.dataset.platform)));
     operatorView.querySelectorAll('.operator-test-account').forEach((button) => button.addEventListener('click', async () => {
       const row = button.closest('.operator-connection');
