@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-qrcode
           command -v ffmpeg
           command -v ffprobe
           ffmpeg -hide_banner -encoders 2>/dev/null | grep -q 'libx264'
@@ -67,6 +67,9 @@ jobs:
 
       - name: Build application
         run: npm run build
+
+      - name: MAX-STORY-DIRECT-001 offline QR and scheduled personal photo/video
+        run: node --experimental-test-module-mocks scripts/max-story-offline-e2e.mjs
 
       - name: Frontend syntax
         shell: bash
