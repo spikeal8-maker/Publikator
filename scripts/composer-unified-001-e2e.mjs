@@ -19,7 +19,28 @@ try{
  const errors=[],writes=[];page.on('pageerror',error=>errors.push(error.message));page.on('request',r=>{if(r.method()==='POST'&&/\/(ready|publish-now)$/.test(new URL(r.url()).pathname))writes.push(r.url());});
  await page.goto('http://127.0.0.1:18219/content');
  await page.locator('#password').fill(process.env.ADMIN_PASSWORD);await page.locator('#login-form button[type=submit]').click();
- await page.locator('#quick-new-post').click();await page.locator('#qc-text').fill('Unified composer control 🤖');
+ await page.locator('#quick-new-post').click();
+ // COMPOSER-PASTE-LF-001. Exercise the real browser paste handler before the save flow.
+ const pastePlain=async (source)=>{
+  const actual=await page.locator('#qc-text').evaluate((surface,text)=>{
+   surface.focus();
+   const clipboardData=new DataTransfer();
+   clipboardData.setData('text/plain',text);
+   clipboardData.setData('text/html','<strong>Ignore rich clipboard data</strong>');
+   const event=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData});
+   surface.dispatchEvent(event);
+   const host=surface.closest('[data-rich-text-editor]');
+   const doc=host.richTextEditor.getDocument();
+   return {handled:event.defaultPrevented,plain:window.PublikatorRichText.richDocumentToPlain(doc),
+    field:surface.value,markup:!!surface.querySelector('img,strong')};
+  },source);
+  const expected=source.replace(/\r\n?/g,'\n');
+  assert.deepEqual(actual,{handled:true,plain:expected,field:expected,markup:false});
+ };
+ await pastePlain('Заголовок\n\nПервый абзац\nВторая строка');
+ await page.keyboard.press('Control+a');
+ await pastePlain('Смена 🤖\r\n\r\n<img src=x> & 2 < 3');
+ await page.locator('#qc-text').fill('Unified composer control 🤖');
  assert.equal(await page.locator('.publication-composer .composer-layout').count(),1);
  const order=()=>page.locator('.composer-layout').evaluate(el=>[...el.children].map(n=>n.classList.contains('composer-fields')?'fields':n.classList.contains('composer-preview')?'preview':'unexpected'));
  assert.deepEqual(await order(),['fields','preview']);

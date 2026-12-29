@@ -266,7 +266,18 @@ function documentFromSurface(surface){
 }
 
 function insertTextAtSelection(text){
-  if(document.queryCommandSupported?.('insertText')){
+  text=text.replace(/\r\n?/g,'\n');
+  if(text.includes('\n')){
+    // Chrome's insertText creates DIVs and placeholder BRs for blank lines.
+    // Keep literal LFs (the editor uses pre-wrap) and native undo. Only the
+    // browser's serialization of a text node is inserted, never clipboard HTML.
+    if(document.queryCommandSupported?.('insertHTML')){
+      const span=document.createElement('span');
+      span.style.whiteSpace='pre-wrap';
+      span.textContent=text;
+      if(document.execCommand('insertHTML',false,span.outerHTML))return;
+    }
+  }else if(document.queryCommandSupported?.('insertText')){
     document.execCommand('insertText',false,text);
     return;
   }
