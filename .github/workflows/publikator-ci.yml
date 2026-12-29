@@ -526,6 +526,9 @@ jobs:
       - name: SOCIAL-CONNECT-RUNTIME-001 routed socials browser acceptance
         run: node scripts/social-connect-runtime-001-browser-e2e.mjs
 
+      - name: MAX-REPAIR-001 single message cover, notification consent and no retries
+        run: node scripts/max-repair-e2e.mjs
+
       - name: MAX adapter safety
         run: node scripts/max-adapter-e2e.mjs
 
