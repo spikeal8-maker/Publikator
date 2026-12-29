@@ -131,6 +131,35 @@ function assertImagePublication(input: PublishInput): void {
   }
 }
 
+export async function uploadMaxImage(accessToken: string, image: Blob, fileName: string): Promise<string> {
+  const reservationResponse = await maxFetch('https://platform-api2.max.ru/uploads?type=image', {
+    method: 'POST', headers: { Authorization: accessToken }, signal: AbortSignal.timeout(MAX_REQUEST_TIMEOUT_MS), redirect: 'error'
+  });
+  const reservation = await responseJson(reservationResponse, 'MAX image upload reservation');
+  const uploadUrl = typeof reservation?.url === 'string' ? reservation.url : '';
+  let allowed = false;
+  try {
+    const url = new URL(uploadUrl);
+    allowed = url.protocol === 'https:' && url.hostname === 'iu.oneme.ru' && !url.port
+      && url.pathname === '/uploadImage' && !url.username && !url.password;
+  } catch { /* No request to an unverified upload destination. */ }
+  if (!allowed) throw new PlatformError('MAX: image upload URL не соответствует разрешённому HTTPS host iu.oneme.ru', { retryable: false, outcomeUnknown: false });
+  const form = new FormData();
+  form.set('data', image, fileName);
+  const uploadedResponse = await maxFetch(uploadUrl, {
+    method: 'POST', body: form, signal: AbortSignal.timeout(MAX_IMAGE_UPLOAD_TIMEOUT_MS), redirect: 'error'
+  });
+  const uploaded = await responseJson(uploadedResponse, 'MAX image upload');
+  if (uploaded?.error) throw new PlatformError('MAX: сервер отклонил загрузку изображения', { retryable: false, outcomeUnknown: false });
+  const photoTokens = uploaded?.photos && typeof uploaded.photos === 'object'
+    ? Object.values(uploaded.photos).map((photo: any) => photo?.token).filter((token: unknown): token is string => typeof token === 'string' && token.length > 0)
+    : [];
+  const token = photoTokens.length === 1 ? photoTokens[0]
+    : photoTokens.length === 0 && typeof uploaded?.token === 'string' ? uploaded.token : null;
+  if (!token) throw new PlatformError('MAX: загрузка изображения не вернула единственный attachment token', { retryable: false, outcomeUnknown: false });
+  return token;
+}
+
 async function prepareImagePayloads(accessToken: string, mediaRows: MediaRow[]): Promise<Array<{ type: string; payload: Record<string, string> }>> {
   // Validate every local file before creating any remote upload.
   const blobs: Blob[] = [];
@@ -149,31 +178,8 @@ async function prepareImagePayloads(accessToken: string, mediaRows: MediaRow[]):
   const attachments: Array<{ type: string; payload: Record<string, string> }> = [];
   for (let index = 0; index < mediaRows.length; index += 1) {
     try {
-      const reservationResponse = await maxFetch('https://platform-api2.max.ru/uploads?type=image', {
-        method: 'POST', headers: { Authorization: accessToken }, signal: AbortSignal.timeout(MAX_REQUEST_TIMEOUT_MS), redirect: 'error'
-      });
-      const reservation = await responseJson(reservationResponse, 'MAX image upload reservation');
-      const uploadUrl = typeof reservation?.url === 'string' ? reservation.url : '';
-      let allowed = false;
-      try {
-        const url = new URL(uploadUrl);
-        allowed = url.protocol === 'https:' && url.hostname === 'iu.oneme.ru' && !url.port
-          && url.pathname === '/uploadImage' && !url.username && !url.password;
-      } catch { /* No request to an unverified upload destination. */ }
-      if (!allowed) throw new PlatformError('MAX: image upload URL не соответствует разрешённому HTTPS host iu.oneme.ru', { retryable: false, outcomeUnknown: false });
-      const form = new FormData();
-      form.set('data', blobs[index]!, mediaRows[index]!.original_name.replace(/\.[^.]+$/, '') + '.jpg');
-      const uploadedResponse = await maxFetch(uploadUrl, {
-        method: 'POST', body: form, signal: AbortSignal.timeout(MAX_IMAGE_UPLOAD_TIMEOUT_MS), redirect: 'error'
-      });
-      const uploaded = await responseJson(uploadedResponse, 'MAX image upload');
-      if (uploaded?.error) throw new PlatformError('MAX: сервер отклонил загрузку изображения', { retryable: false, outcomeUnknown: false });
-      const photoTokens = uploaded?.photos && typeof uploaded.photos === 'object'
-        ? Object.values(uploaded.photos).map((photo: any) => photo?.token).filter((token: unknown): token is string => typeof token === 'string' && token.length > 0)
-        : [];
-      const token = photoTokens.length === 1 ? photoTokens[0]
-        : photoTokens.length === 0 && typeof uploaded?.token === 'string' ? uploaded.token : null;
-      if (!token) throw new PlatformError('MAX: загрузка изображения не вернула единственный attachment token', { retryable: false, outcomeUnknown: false });
+      const fileName = mediaRows[index]!.original_name.replace(/\.[^.]+$/, '') + '.jpg';
+      const token = await uploadMaxImage(accessToken, blobs[index]!, fileName);
       attachments.push({ type: 'image', payload: { token } });
     } catch (error) {
       throw preparationError(error, 'MAX image upload — подготовительная фаза');
