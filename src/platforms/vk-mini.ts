@@ -2,6 +2,7 @@
 const VK_BLANK = 'https://oauth.vk.com/blank.html';
 export const vkMiniErrors = {
   VK_MINI_CONFIG: 'Для этого подключения нужен ID отдельного мини-приложения VK и защищённый адрес Публикатора.',
+  VK_MINI_ID: 'Укажите числовой ID своего мини-приложения из кабинета разработчика VK. ID приложения VK ID Web для этого способа не подходит.',
   VK_MINI_RESPONSE: 'Скопируйте весь адрес из вкладки VK после согласия. Подходит только страница oauth.vk.com или oauth.vk.ru с одноразовым кодом.',
   VK_MINI_CANCELLED: 'VK не выдал согласие на доступ к фотографиям.',
   VK_MINI_STATE: 'Откройте новое окно VK из этой карточки. Ответ уже использован, просрочен или относится к другой попытке.',
@@ -25,15 +26,22 @@ export class VkMiniError extends Error {
   constructor(readonly reason: keyof typeof vkMiniErrors) { super(vkMiniErrors[reason]); }
 }
 
-export type VkMiniGrant = { clientId: string; userId: string; expiresAt: number };
+export type VkMiniGrant = { clientId: string; userId: string; expiresAt: number; ownerSelected?: true };
 
 export function miniPhotoExpired(grant: unknown, now = Date.now()): boolean {
   const expiresAt = (grant as Partial<VkMiniGrant> | undefined)?.expiresAt;
   return typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= now + 120000;
 }
 
-export function miniClientId(): string | null {
-  const id = process.env.VK_MINI_APP_ID?.trim();
+export function allowMiniSelection(): boolean {
+  return !process.env.VK_MINI_APP_ID?.trim();
+}
+
+// When provisioned, the server pin always wins. A malformed pin also fails closed.
+export function miniClientId(choice?: unknown): string | null {
+  const pin = process.env.VK_MINI_APP_ID?.trim();
+  if (pin && choice !== undefined && choice !== pin) return null;
+  const id = pin || (typeof choice === 'string' ? choice : '');
   return id && /^[1-9]\d{0,14}$/.test(id) && id !== process.env.VK_ID_CLIENT_ID?.trim() ? id : null;
 }
 
