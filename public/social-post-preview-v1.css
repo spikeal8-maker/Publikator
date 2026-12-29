@@ -96,3 +96,8 @@
 #post-form .editor-help[open]{z-index:80}
 #post-form .editor-help[open]>div,.sp-help[open]>div{z-index:100}
 .editor-help-dismiss,.sp-help-dismiss{float:right;margin:0 0 6px 8px!important;width:28px!important;height:28px;min-height:28px!important;border:1px solid #dce3ed!important;border-radius:6px!important;background:white!important;padding:0!important;font-size:18px!important;color:#536780!important}
+/* MAX Web observed a 300px column and up to 350px of inline portrait height. */
+.sp-max-portrait .sp-post{max-width:300px}
+.sp-max-portrait .sp-media[data-count="1"] img{height:auto;max-height:350px;object-fit:cover}
+.sp-max-portrait .sp-text{font-size:16px;line-height:1.25;padding-inline:10px}
+.sp-max-caption-tip{margin:6px 0 10px;padding:8px 10px;border-left:3px solid #7956bd;background:#f4f1fb;color:#423466;font-size:13px;line-height:1.4}

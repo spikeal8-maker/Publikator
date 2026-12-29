@@ -443,6 +443,9 @@ jobs:
 
       - name: SERIES-01 preview access by format
         run: node scripts/series-preview.mjs
+      - name: MAX-PREVIEW-001 portrait feed column and full image viewer
+        run: node scripts/max-portrait-preview-e2e.mjs
+
       - name: CX3-006 platform previews v2
         run: node scripts/cx3-006-platform-previews-e2e.mjs
 
