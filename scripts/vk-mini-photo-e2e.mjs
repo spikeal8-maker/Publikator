@@ -7,8 +7,9 @@ import { chromium } from 'playwright-core';
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pub-mini-'));
 const origin = 'http://127.0.0.1:18164';
 const client = '21436587';
+const manual = process.argv.includes('--owner');
 Object.assign(process.env, { NODE_ENV:'test', PUBLIC_BASE_URL:origin, DATA_DIR:dir,
-  VK_MINI_APP_ID:client, VK_ID_CLIENT_ID:'88877766', ADMIN_PASSWORD:'some-admin-password-for-ci',
+  VK_MINI_APP_ID:manual ? '' : client, VK_ID_CLIENT_ID:'88877766', ADMIN_PASSWORD:'some-admin-password-for-ci',
   APP_MASTER_KEY:'test-master-key-for-the-temporary-mini-app-environment' });
 const { db, migrate } = await import('../dist/db.js');
 const { decryptJson } = await import('../dist/crypto.js');
@@ -69,7 +70,7 @@ try {
   });
   const read = () => db.prepare('SELECT * FROM social_accounts WHERE id=?').get(account.id);
   const first = read();
-  const target = {accountId:account.id, groupId:'12345', expectedCredentialVersion:first.credential_version};
+  const target = { ...(manual ? {clientId:client} : {}),accountId:account.id, groupId:'12345', expectedCredentialVersion:first.credential_version};
   const login = async () => String((await app.inject({method:'POST',url:'/api/auth/login',
     payload:{password:process.env.ADMIN_PASSWORD}})).headers['set-cookie']).split(';')[0];
   const headers = { cookie:await login(), origin };
@@ -102,6 +103,21 @@ try {
   assert.equal((await req('start',target,{...headers,origin:'https://other.test'})).statusCode,403);
   assert.ok((await req('start',{...target,groupId:'11111'})).statusCode >= 400);
   assert.ok((await req('start',{...target,expectedCredentialVersion:0})).statusCode >= 400);
+  const config = await app.inject({method:'GET',url:'/api/vk/mini/config',headers});
+  assert.deepEqual(config.json(), {clientId:manual ? null : client, allowSelection:manual});
+  const badChoices = manual ? [null,undefined,1234,'0','-1',' 1234','1.2','1234567890123456','88877766'] : ['12345', null];
+  for (const clientId of badChoices) {
+    assert.equal((await req('start',{...target,clientId})).statusCode,400);
+  }
+  const bound = reply(await start());
+  assert.equal((await req('finish',{...answer(bound),clientId:'999'})).statusCode,400);
+  const oldPin = process.env.VK_MINI_APP_ID;
+  process.env.VK_MINI_APP_ID = manual ? client : '';
+  await finish(bound,'VK_MINI_STATE');
+  process.env.VK_MINI_APP_ID = 'not-a-number';
+  assert.equal((await req('start',{...target,clientId:client})).statusCode,403);
+  process.env.VK_MINI_APP_ID = oldPin;
+  assert.equal(exchanges,0);
   const stale = await start();
   const state = await start();
   await finish(reply(stale),'VK_MINI_STATE');
@@ -146,8 +162,14 @@ try {
   await page.locator('#password').fill(process.env.ADMIN_PASSWORD);
   await page.locator('#login-form button[type=submit]').click();
   await page.locator('.operator-mini-open').click();
+  if (manual) {
+    const choice = page.locator('.operator-mini-choice');
+    await choice.locator('.mini-client').fill(client);
+    await choice.locator('button[type=submit]').click();
+  }
   const form = page.locator('.operator-mini-photo');
   const link = new URL(await form.locator('.mini-authorize').getAttribute('href'));
+  assert.equal(link.searchParams.get('client_id'),client);
   assert.equal(link.searchParams.get('scope'),'photos');
   assert.equal(await form.locator('.mini-secret').getAttribute('type'),'password');
   const address = reply(link.searchParams.get('state'),'https://oauth.vk.ru/blank.html');
@@ -170,6 +192,11 @@ try {
   assert.equal(pair.photoPublishReady,true);
   assert.equal(pair.videoPublishReady,false);
   assert.equal(pair.vkMiniGrant.clientId,client);
+  assert.equal(pair.vkMiniGrant.ownerSelected,manual ? true : undefined);
+  await checkVkPhotoUploadAccess(pair);
+  process.env.VK_MINI_APP_ID = manual ? '90000001' : '';
+  await assert.rejects(checkVkPhotoUploadAccess(pair),/владельца ключа/);
+  process.env.VK_MINI_APP_ID = oldPin;
   assert.equal(saved.enabled,first.enabled);
   assert.equal(saved.name,first.name);
   assert.equal(saved.credential_version,first.credential_version+1);

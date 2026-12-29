@@ -247,7 +247,7 @@ export async function checkVkPhotoUploadAccess(credentials: Record<string, unkno
   // Only the server-side OAuth exchange can attach a Mini App grant. VK may
   // decline the generic mask for that profile even when the photo API works.
   if (mini) {
-    if (destination.kind !== 'COMMUNITY' || !mini.clientId || mini.clientId !== miniClientId() ||
+    if (destination.kind !== 'COMMUNITY' || !mini.clientId || mini.clientId !== miniClientId(mini.ownerSelected === true ? mini.clientId : undefined) ||
         !mini.userId || common.access_token === credentials.accessToken) throw new VkMiniError('VK_MINI_OWNER');
   } else {
     const mask = await vkCall('account.getAppPermissions', common);

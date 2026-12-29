@@ -231,18 +231,44 @@ async function startVkAuthorization(name, destinationKind, groupId, setup, uploa
   window.location.assign(url.href);
 }
 
-async function openMiniPhotoForm(row, account) {
+function chooseMiniPhotoApp(row, account) {
+  const out = row.querySelector('.operator-account-result');
+  out.innerHTML = `<form class="operator-mini-choice operator-form" autocomplete="off">
+    <h4 class="full">Подключить фото для стены группы</h4>
+    <div class="full">
+      <p>Ключ группы позволяет опубликовать текст. Для новых фото VK должен дать доступ администратору.</p>
+      <p>В <a href="https://dev.vk.ru/" target="_blank" rel="noopener noreferrer">кабинете разработчика VK ↗</a> выберите своё приложение типа «Мини-приложение». Если его ещё нет, создайте его там. Приложение Web из VK ID не подходит.</p>
+      <label>ID мини-приложения VK<input class="mini-client" inputmode="numeric" pattern="[1-9][0-9]{0,14}" maxlength="15" required placeholder="Только цифры"></label>
+      <p class="muted">Укажите публичный номер. На следующем шаге проверьте название приложения в VK. Согласие запрашивается только для фото.</p>
+    </div>
+    <div class="row-actions full"><button type="submit" class="primary">Продолжить</button>
+      <button type="button" class="secondary mini-close">Отмена</button></div>
+  </form>`;
+  const form = out.querySelector('.operator-mini-choice');
+  const input = form.querySelector('.mini-client');
+  form.querySelector('.mini-close').onclick = () => out.replaceChildren();
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (form.isConnected && form.reportValidity()) void openMiniPhotoForm(row, account, input.value);
+  };
+  input.focus();
+}
+
+async function openMiniPhotoForm(row, account, selectedId) {
   const out = row.querySelector('.operator-account-result');
   out.innerHTML = '<div role="status">Проверяю подключение группы…</div>';
   const placeholder = out.firstChild;
   try {
     const start = await operatorApi('/api/vk/mini/start', { method: 'POST', body: JSON.stringify({
-      accountId: account.id, groupId: String(account.destination_id),
+      accountId: account.id, groupId: String(account.destination_id), clientId: selectedId,
       expectedCredentialVersion: account.capabilityProfile?.credentialVersion
     }) });
     if (!placeholder.isConnected) return;
     const url = new URL(start.authorizationUrl);
-    if (url.origin !== 'https://oauth.vk.com' || url.pathname !== '/authorize') throw new Error();
+    if (url.origin !== 'https://oauth.vk.com' || url.pathname !== '/authorize' ||
+        (selectedId && start.clientId !== selectedId) || url.searchParams.get('client_id') !== start.clientId ||
+        url.searchParams.get('scope') !== 'photos' || url.searchParams.get('response_type') !== 'code' ||
+        url.searchParams.get('redirect_uri') !== 'https://oauth.vk.com/blank.html') throw new Error();
     out.innerHTML = `<form class="operator-mini-photo operator-form" autocomplete="off">
       <h4 class="full">Фото через мини-приложение №<span class="mini-id"></span></h4>
       <div class="full">
@@ -301,7 +327,7 @@ async function openMiniPhotoForm(row, account) {
         retry.type = 'button';
         retry.className = 'secondary';
         retry.textContent = 'Начать заново';
-        retry.onclick = () => openMiniPhotoForm(row, account);
+        retry.onclick = () => openMiniPhotoForm(row, account, selectedId);
         form.append(retry);
         return;
       }
@@ -324,7 +350,7 @@ async function mountMiniPhotoActions(accounts) {
   const rows = [...operatorView.querySelectorAll('.operator-connection[data-platform="vk"]')];
   if (!rows.length) return;
   const settings = await operatorApi('/api/vk/mini/config').catch(() => null);
-  if (!settings?.clientId) return;
+  if (!settings?.clientId && !settings?.allowSelection) return;
   for (const row of rows) {
     const account = accounts.find(a => a.id === row.dataset.accountId);
     const manual = row.querySelector('.operator-vk-upload-key');
@@ -334,7 +360,7 @@ async function mountMiniPhotoActions(accounts) {
     button.type = 'button';
     button.className = 'primary operator-mini-open';
     button.textContent = 'Фото через мини-приложение';
-    button.onclick = () => openMiniPhotoForm(row, account);
+    button.onclick = () => settings.allowSelection ? chooseMiniPhotoApp(row, account) : openMiniPhotoForm(row, account);
     manual.before(button);
   }
 }
