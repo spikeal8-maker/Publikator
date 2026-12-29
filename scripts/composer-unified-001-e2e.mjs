@@ -32,7 +32,7 @@ try{
    const host=surface.closest('[data-rich-text-editor]');
    const doc=host.richTextEditor.getDocument();
    return {handled:event.defaultPrevented,plain:window.PublikatorRichText.richDocumentToPlain(doc),
-    field:host.nextElementSibling.value,markup:!!surface.querySelector('img,strong')};
+    field:surface.value,markup:!!surface.querySelector('img,strong')};
   },source);
   const expected=source.replace(/\r\n?/g,'\n');
   assert.deepEqual(actual,{handled:true,plain:expected,field:expected,markup:false});
