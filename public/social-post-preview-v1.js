@@ -47,6 +47,22 @@ export function mountSocialPreview(host,initial=[]){
    }else{
     const button=document.createElement('button');button.type='button';button.className='sp-photo';button.setAttribute('aria-label','Открыть изображение '+(gallery?slide+1:index+1));
     const image=document.createElement('img');image.src=item.url;image.alt='Изображение '+(gallery?slide+1:index+1);button.append(image);
+    // Approximate MAX Web's narrow bubble for a single portrait in the feed.
+    // The full-size viewer, original asset and caption are independent of this layout.
+    if(platform==='max'&&media.length===1&&(selected.publicationKind||'FEED')==='FEED'){
+     const canvas=host.querySelector('.sp-canvas');
+     const showPortrait=(w,h)=>{
+      if(disposed||!host.contains(canvas)||!(w>0&&h>w)||canvas.classList.contains('sp-max-portrait'))return;
+      canvas.classList.add('sp-max-portrait');
+      const tip=document.createElement('p');
+      tip.className='sp-max-caption-tip';
+      tip.textContent='В MAX вертикальное фото может сузить текст и обрезаться по краям. Для длинного поста попробуйте широкую обложку.';
+      canvas.before(tip);
+     };
+     if(item.width>0&&item.height>0)showPortrait(Number(item.width),Number(item.height));
+     else if(image.complete&&image.naturalWidth)showPortrait(image.naturalWidth,image.naturalHeight);
+     else image.addEventListener('load',()=>showPortrait(image.naturalWidth,image.naturalHeight),{once:true});
+    }
     if(!gallery&&index===4&&media.length>5){const more=document.createElement('span');more.className='sp-more';more.textContent='+'+(media.length-5);button.append(more);}
     button.onclick=()=>openLightbox(media,gallery?slide:index);cell.append(button);
    }
